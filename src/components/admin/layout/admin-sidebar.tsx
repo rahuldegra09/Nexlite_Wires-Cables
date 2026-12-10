@@ -1,6 +1,7 @@
 "use client";
 import Image from "next/image";
 import Link from "next/link";
+import { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import nexlogo from "@/assets/nex logo.png";
 import {
@@ -16,6 +17,7 @@ import {
   ChevronLeft,
   ChevronDown,
   Menu,
+  LoaderCircle,
   type LucideIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -97,6 +99,19 @@ const navigation: NavigationItem[] = [
     permission: "users.view",
   },
 ];
+
+function NavigationPendingIndicator() {
+  const { pending } = useLinkStatus();
+
+  return (
+    <span
+      aria-hidden="true"
+      className="grid size-4 shrink-0 place-items-center"
+    >
+      {pending && <LoaderCircle size={14} className="animate-spin" />}
+    </span>
+  );
+}
 
 export default function AdminSidebar({
   collapsed,
@@ -222,13 +237,14 @@ export default function AdminSidebar({
                               key={child.label}
                               href={child.href}
                               onClick={onClose}
-                              className={`block rounded-lg px-3 py-2.5 text-xs font-medium transition ${
+                              className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-xs font-medium transition ${
                                 active
                                   ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-400/10 dark:text-indigo-300"
                                   : "text-slate-500 hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
                               }`}
                             >
-                              {child.label}
+                              <span>{child.label}</span>
+                              <NavigationPendingIndicator />
                             </Link>
                           );
                         })}
@@ -279,6 +295,7 @@ export default function AdminSidebar({
                   className={classes}
                 >
                   {content}
+                  <NavigationPendingIndicator />
                 </Link>
               );
             })}

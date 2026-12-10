@@ -2,6 +2,7 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -40,6 +41,7 @@ import {
   type AdminSearchResult,
 } from "./admin-search-actions";
 import type { AdminNotification } from "@/lib/admin-notifications";
+import { loadAdminNotifications } from "@/app/admin/(protected)/notifications/actions";
 import {
   keepLowStockAlert,
   moveLowStockToScrap,
@@ -51,16 +53,17 @@ type Props = {
   theme: "dark" | "light";
   onToggleTheme: () => void;
   onMenuClick: () => void;
-  notifications: AdminNotification[];
   canAdjustInventory: boolean;
 };
 
 function AlertActionButton({
   alertId,
   decision,
+  onUpdated,
 }: {
   alertId: string;
   decision: "keep" | "scrap";
+  onUpdated: () => Promise<void>;
 }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState("");
@@ -78,6 +81,7 @@ function AlertActionButton({
             setError("");
             try {
               await action(alertId);
+              await onUpdated();
               router.refresh();
             } catch (reason) {
               setError(
@@ -115,12 +119,14 @@ export default function AdminTopbar({
   theme,
   onToggleTheme,
   onMenuClick,
-  notifications,
   canAdjustInventory,
 }: Props) {
   const router = useRouter();
   const [profileOpen, setProfileOpen] = useState(false);
   const [notificationOpen, setNotificationOpen] = useState(false);
+  const [notifications, setNotifications] = useState<AdminNotification[]>([]);
+  const [notificationsLoading, setNotificationsLoading] = useState(true);
+  const [notificationsError, setNotificationsError] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<AdminSearchResult[]>([]);
@@ -131,6 +137,41 @@ export default function AdminTopbar({
   const mobileSearchRef = useRef<HTMLInputElement>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const mobileSearchPanelRef = useRef<HTMLDivElement>(null);
+
+  const refreshNotifications = useCallback(async () => {
+    setNotificationsLoading(true);
+    setNotificationsError(false);
+    try {
+      setNotifications(await loadAdminNotifications());
+    } catch (error) {
+      console.error("Could not load admin notifications.", error);
+      setNotificationsError(true);
+    } finally {
+      setNotificationsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    loadAdminNotifications()
+      .then((items) => {
+        if (!active) return;
+        setNotifications(items);
+        setNotificationsError(false);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        console.error("Could not load admin notifications.", error);
+        setNotificationsError(true);
+      })
+      .finally(() => {
+        if (active) setNotificationsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const initials =
     userName
@@ -506,7 +547,11 @@ export default function AdminTopbar({
                 setNotificationOpen((value) => !value);
                 setProfileOpen(false);
               }}
-              aria-label={`${notifications.length} important notifications`}
+              aria-label={
+                notificationsLoading
+                  ? "Loading important notifications"
+                  : `${notifications.length} important notifications`
+              }
               title="Important notifications"
               aria-expanded={notificationOpen}
               className="relative flex h-10 w-10 items-center justify-center rounded-full bg-white text-slate-700 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
@@ -531,7 +576,11 @@ export default function AdminTopbar({
                         Important notifications
                       </p>
                       <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
-                        {notifications.length
+                        {notificationsLoading
+                          ? "Checking your workspace"
+                          : notificationsError
+                            ? "Notifications could not be loaded"
+                            : notifications.length
                           ? `${notifications.length} live items across your workspace`
                           : "Everything is up to date"}
                       </p>
@@ -543,7 +592,25 @@ export default function AdminTopbar({
                     </span>
                   )}
                 </div>
-                {notifications.length === 0 ? (
+                {notificationsLoading ? (
+                  <div className="flex items-center justify-center gap-3 px-5 py-9 text-sm text-slate-500 dark:text-slate-400">
+                    <span className="size-4 animate-spin rounded-full border-2 border-indigo-500 border-t-transparent" />
+                    Loading important notifications…
+                  </div>
+                ) : notificationsError ? (
+                  <div className="px-5 py-9 text-center">
+                    <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                      Notifications are temporarily unavailable
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void refreshNotifications()}
+                      className="mt-3 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                    >
+                      Try again
+                    </button>
+                  </div>
+                ) : notifications.length === 0 ? (
                   <div className="px-5 py-9 text-center">
                     <span className="mx-auto grid size-11 place-items-center rounded-2xl bg-emerald-50 text-emerald-600 dark:bg-emerald-400/10 dark:text-emerald-300">
                       <Bell className="size-5" />
@@ -605,10 +672,12 @@ export default function AdminTopbar({
                             <AlertActionButton
                               alertId={notification.lowStockAlertId}
                               decision="keep"
+                              onUpdated={refreshNotifications}
                             />
                             <AlertActionButton
                               alertId={notification.lowStockAlertId}
                               decision="scrap"
+                              onUpdated={refreshNotifications}
                             />
                           </div>
                         )}

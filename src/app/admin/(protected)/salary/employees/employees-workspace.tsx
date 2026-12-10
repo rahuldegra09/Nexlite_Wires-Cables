@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import type { ReactNode } from "react";
 import Image from "next/image";
 import {
@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 
 import { createEmployee, updateEmployee } from "../actions";
+import AnimatedNumber from "@/components/admin/animated-number";
 import { notifyAdminError } from "@/components/admin/dashboard-action-feedback";
 
 type Employee = {
@@ -61,6 +62,8 @@ export default function EmployeesWorkspace({ initialEmployees }: Props) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, startTransition] = useTransition();
+  const saveEmployeeLock = useRef(false);
+  const employeeSubmissionId = useRef<string | null>(null);
 
   const filteredEmployees = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -88,6 +91,15 @@ export default function EmployeesWorkspace({ initialEmployees }: Props) {
   ).length;
 
   function saveEmployee(formData: FormData) {
+    if (saveEmployeeLock.current) return;
+    saveEmployeeLock.current = true;
+    if (!editing) {
+      const submissionId =
+        employeeSubmissionId.current ?? window.crypto.randomUUID();
+      employeeSubmissionId.current = submissionId;
+      formData.set("_submissionId", submissionId);
+    }
+
     setError("");
     setMessage("");
     startTransition(async () => {
@@ -104,12 +116,15 @@ export default function EmployeesWorkspace({ initialEmployees }: Props) {
         });
         setShowForm(false);
         setEditing(null);
+        employeeSubmissionId.current = null;
         setMessage(editing ? "Employee details updated." : "Employee added.");
       } catch (reason) {
         const message =
           reason instanceof Error ? reason.message : "Could not save employee.";
         setError(message);
         notifyAdminError(message);
+      } finally {
+        saveEmployeeLock.current = false;
       }
     });
   }
@@ -369,7 +384,9 @@ function EmployeeStat({
       <div className="flex items-center justify-between gap-3">
         <div>
           <p className="text-sm font-medium text-slate-500">{label}</p>
-          <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900">{value}</p>
+          <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
+            {typeof value === "number" ? <AnimatedNumber value={value} /> : value}
+          </p>
         </div>
         <span className={`flex size-10 items-center justify-center rounded-xl transition-transform duration-300 group-hover:scale-110 ${colors[tone]}`}>
           {icon}

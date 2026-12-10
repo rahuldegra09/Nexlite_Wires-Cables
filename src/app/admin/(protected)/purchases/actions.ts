@@ -6,6 +6,12 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { requirePermission } from "@/lib/permissions";
+import {
+  completeSubmission,
+  findCompletedSubmission,
+  getSubmissionId,
+  registerSubmission,
+} from "@/lib/submission-idempotency";
 
 const clean = (value: FormDataEntryValue | null) =>
   String(value ?? "").trim();
@@ -400,6 +406,7 @@ function parsePurchase(formData: FormData) {
 export async function createPurchase(formData: FormData) {
   const session = await requireUser("purchases.create");
   const data = parsePurchase(formData);
+  const submissionId = getSubmissionId(formData);
 
   const variantIds = [
     ...new Set(
@@ -545,34 +552,48 @@ export async function createPurchase(formData: FormData) {
   const partyPhone = vendor ? vendor.phone : data.partyPhone;
   const partyGstin = vendor ? vendor.gstNumber : data.partyGstin;
 
-  const party = await prisma.purchaseParty.create({
-    data: {
+  try {
+    await prisma.$transaction(async (tx) => {
+      await registerSubmission(tx, submissionId, "CREATE_PURCHASE");
+
+      const party = await tx.purchaseParty.create({
+        data: {
         name: partyName,
         phone: partyPhone || null,
         gstNumber: partyGstin || null,
-    },
-  });
+        },
+      });
 
-  await prisma.purchase.create({
-    data: {
-      purchaseDate: data.purchaseDate,
-      referenceNumber: data.referenceNumber,
-      purchaseType: data.purchaseType,
-      purchasePartyId: party.id,
-      purchaseVendorId: vendor?.id ?? null,
-      vendorNameSnapshot: vendor?.name ?? null,
-      partyPhone: partyPhone || null,
-      partyGstin: partyGstin || null,
-      paymentStatus,
-      amountPaid: data.amountPaid.toFixed(2),
-      subtotal: subtotal.toFixed(2),
-      notes: data.notes,
-      createdById: session.user.id,
-      items: {
-        create: items,
-      },
-    },
-  });
+      const purchase = await tx.purchase.create({
+        data: {
+          purchaseDate: data.purchaseDate,
+          referenceNumber: data.referenceNumber,
+          purchaseType: data.purchaseType,
+          purchasePartyId: party.id,
+          purchaseVendorId: vendor?.id ?? null,
+          vendorNameSnapshot: vendor?.name ?? null,
+          partyPhone: partyPhone || null,
+          partyGstin: partyGstin || null,
+          paymentStatus,
+          amountPaid: data.amountPaid.toFixed(2),
+          subtotal: subtotal.toFixed(2),
+          notes: data.notes,
+          createdById: session.user.id,
+          items: {
+            create: items,
+          },
+        },
+      });
+
+      await completeSubmission(tx, submissionId, purchase.id);
+    });
+  } catch (error) {
+    const previous = await findCompletedSubmission(
+      submissionId,
+      "CREATE_PURCHASE",
+    );
+    if (!previous) throw error;
+  }
 
   refresh();
 

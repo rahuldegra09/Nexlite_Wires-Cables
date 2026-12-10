@@ -1,9 +1,11 @@
 
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 
+import { Prisma } from "@/generated/prisma/client";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
@@ -262,26 +264,29 @@ export async function saveStaffPermissions(
     changedKeys.add(change.key);
   }
 
-  await prisma.$transaction(
-    changes.map((change) =>
-      prisma.userPermission.upsert({
-        where: {
-          userId_key: {
-            userId,
-            key: change.key,
-          },
-        },
-        create: {
-          userId,
-          key: change.key,
-          allowed: change.allowed,
-        },
-        update: {
-          allowed: change.allowed,
-        },
-      }),
-    ),
-  );
+  if (changes.length > 0) {
+    const updatedAt = new Date();
+    const rows = changes.map((change) =>
+      Prisma.sql`(
+        ${randomUUID()},
+        ${userId},
+        ${change.key},
+        ${change.allowed},
+        CURRENT_TIMESTAMP,
+        ${updatedAt}
+      )`,
+    );
+
+    await prisma.$executeRaw(Prisma.sql`
+      INSERT INTO "UserPermission"
+        ("id", "userId", "key", "allowed", "createdAt", "updatedAt")
+      VALUES ${Prisma.join(rows)}
+      ON CONFLICT ("userId", "key")
+      DO UPDATE SET
+        "allowed" = EXCLUDED."allowed",
+        "updatedAt" = EXCLUDED."updatedAt"
+    `);
+  }
 
   await writeAuditLog({
     actorId: actor.id,

@@ -3,6 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/permissions";
+import {
+  completeSubmission,
+  findCompletedSubmission,
+  getSubmissionId,
+  registerSubmission,
+} from "@/lib/submission-idempotency";
 import { paymentMethods } from "./payment-methods";
 
 const MAX_AMOUNT_CENTS = 99_999_999_999_999;
@@ -82,8 +88,12 @@ function parsePayment(formData: FormData) {
 export async function recordSalePayment(formData: FormData) {
   const actor = await requirePermission("sales.edit");
   const payment = parsePayment(formData);
+  const submissionId = getSubmissionId(formData);
 
-  await prisma.$transaction(async (tx) => {
+  try {
+    await prisma.$transaction(async (tx) => {
+    await registerSubmission(tx, submissionId, "RECORD_SALE_PAYMENT");
+
     const sale = await tx.sale.findUnique({
       where: { id: payment.documentId },
       select: {
@@ -119,7 +129,7 @@ export async function recordSalePayment(formData: FormData) {
       throw new Error("This invoice balance changed. Refresh and try again.");
     }
 
-    await tx.salePayment.create({
+    const createdPayment = await tx.salePayment.create({
       data: {
         saleId: sale.id,
         amount: amountString(payment.amountCents),
@@ -130,7 +140,15 @@ export async function recordSalePayment(formData: FormData) {
         createdById: actor.id,
       },
     });
-  });
+    await completeSubmission(tx, submissionId, createdPayment.id);
+    });
+  } catch (error) {
+    const previous = await findCompletedSubmission(
+      submissionId,
+      "RECORD_SALE_PAYMENT",
+    );
+    if (!previous) throw error;
+  }
 
   revalidatePath("/admin/sales");
   revalidatePath("/admin/sales/payments");
@@ -143,8 +161,12 @@ export async function recordSalePayment(formData: FormData) {
 export async function recordPurchasePayment(formData: FormData) {
   const actor = await requirePermission("purchases.edit");
   const payment = parsePayment(formData);
+  const submissionId = getSubmissionId(formData);
 
-  await prisma.$transaction(async (tx) => {
+  try {
+    await prisma.$transaction(async (tx) => {
+    await registerSubmission(tx, submissionId, "RECORD_PURCHASE_PAYMENT");
+
     const purchase = await tx.purchase.findUnique({
       where: { id: payment.documentId },
       select: {
@@ -185,7 +207,7 @@ export async function recordPurchasePayment(formData: FormData) {
       throw new Error("This purchase balance changed. Refresh and try again.");
     }
 
-    await tx.purchasePayment.create({
+    const createdPayment = await tx.purchasePayment.create({
       data: {
         purchaseId: purchase.id,
         amount: amountString(payment.amountCents),
@@ -196,7 +218,15 @@ export async function recordPurchasePayment(formData: FormData) {
         createdById: actor.id,
       },
     });
-  });
+    await completeSubmission(tx, submissionId, createdPayment.id);
+    });
+  } catch (error) {
+    const previous = await findCompletedSubmission(
+      submissionId,
+      "RECORD_PURCHASE_PAYMENT",
+    );
+    if (!previous) throw error;
+  }
 
   revalidatePath("/admin/purchases");
   revalidatePath("/admin/purchases/payments");

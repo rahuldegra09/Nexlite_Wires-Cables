@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { LOW_STOCK_THRESHOLD_METERS } from "@/lib/inventory-constants";
+import AnimatedNumber from "@/components/admin/animated-number";
 import { DashboardActionForm } from "@/components/admin/dashboard-action-feedback";
 import {
   deleteInventoryEntry,
@@ -489,7 +490,7 @@ export default function StockViews({
   }: {
     id: string;
     title: string;
-    value: string;
+    value: ReactNode;
     subtitle: string;
     colour: string;
     details: Variety[];
@@ -693,7 +694,13 @@ export default function StockViews({
           {renderSummaryTile({
             id: "total",
             title: "Total available stock",
-            value: fmt(totalMeters),
+            value: (
+              <AnimatedNumber
+                value={totalMeters}
+                maximumFractionDigits={3}
+                suffix=" m"
+              />
+            ),
             subtitle: "Remaining cable length",
             icon: "◉",
             colour:
@@ -704,7 +711,7 @@ export default function StockViews({
           {renderSummaryTile({
             id: "varieties",
             title: "Cable varieties",
-            value: String(stock.length),
+            value: <AnimatedNumber value={stock.length} />,
             subtitle: "All catalogue combinations",
             icon: "▦",
             colour:
@@ -715,7 +722,7 @@ export default function StockViews({
           {renderSummaryTile({
             id: "low",
             title: "Low stock",
-            value: String(lowItems.length),
+            value: <AnimatedNumber value={lowItems.length} />,
             subtitle: `≤ ${LOW_STOCK_THRESHOLD_METERS} m per variety`,
             icon: "↓",
             colour:
@@ -726,7 +733,7 @@ export default function StockViews({
           {renderSummaryTile({
             id: "high",
             title: "High stock",
-            value: String(highItems.length),
+            value: <AnimatedNumber value={highItems.length} />,
             subtitle: `> ${HIGH_STOCK_METERS}+ m per variety`,
             icon: "↑",
             colour:
@@ -737,7 +744,7 @@ export default function StockViews({
           {renderSummaryTile({
             id: "out",
             title: "Out of stock",
-            value: String(outItems.length),
+            value: <AnimatedNumber value={outItems.length} />,
             subtitle: "Zero available metres",
             icon: "!",
             colour:
@@ -748,7 +755,7 @@ export default function StockViews({
           {renderSummaryTile({
             id: "active",
             title: "Active stock entries",
-            value: activeRecords.length.toLocaleString("en-IN"),
+            value: <AnimatedNumber value={activeRecords.length} />,
             subtitle: "Entries with cable remaining",
             icon: "✓",
             colour:

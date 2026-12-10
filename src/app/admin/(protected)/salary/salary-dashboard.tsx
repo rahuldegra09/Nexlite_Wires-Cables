@@ -20,6 +20,7 @@ import {
   DashboardActionForm,
   notifyAdminError,
 } from "@/components/admin/dashboard-action-feedback";
+import AnimatedNumber from "@/components/admin/animated-number";
 
 import {
   createMonthlyPayroll,
@@ -353,11 +354,11 @@ export default function SalaryDashboard({
       )}
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5" aria-label="Salary summary">
-        <SummaryCard label="Employees" value={rows.length.toString()} detail="In this register" icon={<Wallet size={18} />} />
-        <SummaryCard label="Earned this month" value={money.format(totals.earned)} detail="Calculated statement earnings" icon={<IndianRupee size={18} />} />
-        <SummaryCard label="Paid this month" value={money.format(totals.paid)} detail="Advances and salary payouts" icon={<Check size={18} />} />
-        <SummaryCard label="Still owed" value={money.format(totals.due)} detail="Including carried balances" icon={<Clock3 size={18} />} />
-        <SummaryCard label="Advance balance" value={money.format(totals.advances)} detail="Paid ahead of earnings" icon={<Wallet size={18} />} />
+        <SummaryCard label="Employees" value={<AnimatedNumber value={rows.length} />} detail="In this register" icon={<Wallet size={18} />} />
+        <SummaryCard label="Earned this month" value={<AnimatedNumber value={totals.earned} currency="INR" maximumFractionDigits={2} />} detail="Calculated statement earnings" icon={<IndianRupee size={18} />} />
+        <SummaryCard label="Paid this month" value={<AnimatedNumber value={totals.paid} currency="INR" maximumFractionDigits={2} />} detail="Advances and salary payouts" icon={<Check size={18} />} />
+        <SummaryCard label="Still owed" value={<AnimatedNumber value={totals.due} currency="INR" maximumFractionDigits={2} />} detail="Including carried balances" icon={<Clock3 size={18} />} />
+        <SummaryCard label="Advance balance" value={<AnimatedNumber value={totals.advances} currency="INR" maximumFractionDigits={2} />} detail="Paid ahead of earnings" icon={<Wallet size={18} />} />
       </section>
 
       <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
@@ -732,7 +733,7 @@ function SummaryCard({
   icon,
 }: {
   label: string;
-  value: string;
+  value: ReactNode;
   detail: string;
   icon: ReactNode;
 }) {

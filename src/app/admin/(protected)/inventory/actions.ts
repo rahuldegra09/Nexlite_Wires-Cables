@@ -8,6 +8,13 @@ import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/permissions";
 import { LOW_STOCK_THRESHOLD_METERS } from "@/lib/inventory-constants";
+import {
+  completeSubmission,
+  findCompletedSubmission,
+  getSubmissionId,
+  isUniqueConstraintError,
+  registerSubmission,
+} from "@/lib/submission-idempotency";
 
 const METRES_PER_BOX = 90;
 const MAX_BOXES_PER_ENTRY = 11_111_111;
@@ -130,7 +137,7 @@ async function createStockUnit(args: {
   unitType: string;
   movementType: "RECEIPT" | "MANUFACTURE";
   notes: string;
-}) {
+}): Promise<string> {
   const { tx, wireSizeId, warehouseId, supplierId, boxes, totalMeters, unitType, movementType, notes } = args;
 
   const unitCode = `NEX-${Date.now()}-${randomUUID().slice(0, 8).toUpperCase()}`;
@@ -159,38 +166,59 @@ async function createStockUnit(args: {
       notes: notes || (movementType === "MANUFACTURE" ? "Newly manufactured stock" : "Initial stock receipt"),
     },
   });
+
+  return inventoryUnit.id;
 }
 
 export async function manufactureStock(formData: FormData) {
   await requirePermission("inventory.create");
+  const submissionId = getSubmissionId(formData);
 
   const wireSizeId = String(formData.get("wireSizeId") || "").trim();
   const warehouseId = String(formData.get("warehouseId") || "").trim();
   const notes = String(formData.get("notes") || "").trim();
   const quantity = readQuantity(formData);
 
-  await prisma.$transaction(async (tx) => {
-    await validateSelection(tx, wireSizeId, warehouseId);
-    await createStockUnit({
-      tx,
-      wireSizeId,
-      warehouseId,
-      supplierId: null,
-      boxes: quantity.boxes,
-      totalMeters: quantity.totalMeters,
-      unitType: quantity.boxes > 0 ? "BOX" : "LOOSE",
-      movementType: "MANUFACTURE",
-      notes,
+  try {
+    await prisma.$transaction(async (tx) => {
+      await registerSubmission(tx, submissionId, "MANUFACTURE_STOCK");
+      await validateSelection(tx, wireSizeId, warehouseId);
+      const inventoryUnitId = await createStockUnit({
+        tx,
+        wireSizeId,
+        warehouseId,
+        supplierId: null,
+        boxes: quantity.boxes,
+        totalMeters: quantity.totalMeters,
+        unitType: quantity.boxes > 0 ? "BOX" : "LOOSE",
+        movementType: "MANUFACTURE",
+        notes,
+      });
+      await completeSubmission(tx, submissionId, inventoryUnitId);
     });
-  });
-
-  revalidatePath("/admin/dashboard");
-  revalidatePath("/admin/inventory");
+  } catch (error) {
+    const previous = await findCompletedSubmission(
+      submissionId,
+      "MANUFACTURE_STOCK",
+    );
+    if (previous) {
+      revalidateInventoryViews();
+      redirect("/admin/inventory?success=manufactured");
+    }
+    if (isUniqueConstraintError(error)) {
+      throw new Error(
+        "This stock entry was already submitted. Refresh inventory to see it.",
+      );
+    }
+    throw error;
+  }
+  revalidateInventoryViews();
   redirect("/admin/inventory?success=manufactured");
 }
 
 export async function receiveStock(formData: FormData) {
   await requirePermission("inventory.create");
+  const submissionId = getSubmissionId(formData);
 
   const wireSizeId = String(formData.get("wireSizeId") || "").trim();
   const warehouseId = String(formData.get("warehouseId") || "").trim();
@@ -203,39 +231,57 @@ export async function receiveStock(formData: FormData) {
     throw new Error("Invalid inventory unit type.");
   }
 
-  await prisma.$transaction(async (tx) => {
-    const wireSize = await validateSelection(tx, wireSizeId, warehouseId);
+  try {
+    await prisma.$transaction(async (tx) => {
+      await registerSubmission(tx, submissionId, "RECEIVE_STOCK");
+      const wireSize = await validateSelection(tx, wireSizeId, warehouseId);
 
-    if (supplierId) {
-      const supplier = await tx.supplier.findUnique({ where: { id: supplierId } });
-      if (!supplier || supplier.status !== "ACTIVE") {
-        throw new Error("Selected supplier is unavailable.");
+      if (supplierId) {
+        const supplier = await tx.supplier.findUnique({ where: { id: supplierId } });
+        if (!supplier || supplier.status !== "ACTIVE") {
+          throw new Error("Selected supplier is unavailable.");
+        }
+
+        const materialId = wireSize.configuration.category.materialId;
+        const supplierMaterial = await tx.supplierMaterial.findUnique({
+          where: { supplierId_materialId: { supplierId, materialId } },
+        });
+        if (!supplierMaterial) {
+          throw new Error("This supplier is not registered for the selected wire material.");
+        }
       }
 
-      const materialId = wireSize.configuration.category.materialId;
-      const supplierMaterial = await tx.supplierMaterial.findUnique({
-        where: { supplierId_materialId: { supplierId, materialId } },
+      const inventoryUnitId = await createStockUnit({
+        tx,
+        wireSizeId,
+        warehouseId,
+        supplierId,
+        boxes: quantity.boxes,
+        totalMeters: quantity.totalMeters,
+        unitType: quantity.boxes > 0 ? "BOX" : quantity.quantityMode === "loose" ? "LOOSE" : legacyUnitType,
+        movementType: "RECEIPT",
+        notes,
       });
-      if (!supplierMaterial) {
-        throw new Error("This supplier is not registered for the selected wire material.");
-      }
-    }
-
-    await createStockUnit({
-      tx,
-      wireSizeId,
-      warehouseId,
-      supplierId,
-      boxes: quantity.boxes,
-      totalMeters: quantity.totalMeters,
-      unitType: quantity.boxes > 0 ? "BOX" : quantity.quantityMode === "loose" ? "LOOSE" : legacyUnitType,
-      movementType: "RECEIPT",
-      notes,
+      await completeSubmission(tx, submissionId, inventoryUnitId);
     });
-  });
+  } catch (error) {
+    const previous = await findCompletedSubmission(
+      submissionId,
+      "RECEIVE_STOCK",
+    );
+    if (previous) {
+      revalidateInventoryViews();
+      redirect("/admin/inventory?success=received");
+    }
+    if (isUniqueConstraintError(error)) {
+      throw new Error(
+        "This stock entry was already submitted. Refresh inventory to see it.",
+      );
+    }
+    throw error;
+  }
 
-  revalidatePath("/admin/dashboard");
-  revalidatePath("/admin/inventory");
+  revalidateInventoryViews();
   redirect("/admin/inventory?success=received");
 }
 

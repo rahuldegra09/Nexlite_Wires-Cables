@@ -10,6 +10,13 @@ import { auth } from "@/lib/auth";
 import { normalizeGstin } from "@/lib/gstin";
 import { calculateInvoiceTax, getTaxKind } from "@/lib/invoice-tax";
 import { requirePermission } from "@/lib/permissions";
+import {
+  completeSubmission,
+  findCompletedSubmission,
+  getSubmissionId,
+  isUniqueConstraintError,
+  registerSubmission,
+} from "@/lib/submission-idempotency";
 
 const money = (value: number) => value.toFixed(2);
 const metres = (value: number) => value.toFixed(3);
@@ -22,6 +29,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 export async function createSale(formData: FormData) {
   await requirePermission("sales.create");
+  const submissionId = getSubmissionId(formData);
   const session = await auth.api.getSession({
     headers: await headers(),
   });
@@ -217,8 +225,11 @@ export async function createSale(formData: FormData) {
     .slice(0, 6)
     .toUpperCase()}`;
 
-  await prisma.$transaction(
+  try {
+    await prisma.$transaction(
     async (tx) => {
+      await registerSubmission(tx, submissionId, "CREATE_SALE");
+
       const warehouse = await tx.warehouse.findUnique({
         where: { id: warehouseId },
       });
@@ -643,11 +654,41 @@ export async function createSale(formData: FormData) {
           );
         }
       }
+
+      await completeSubmission(tx, submissionId, sale.id);
     },
     {
       isolationLevel: "Serializable",
+    },
+    );
+  } catch (error) {
+    const previous = await findCompletedSubmission(
+      submissionId,
+      "CREATE_SALE",
+    );
+    if (previous) {
+      const previousSale = await prisma.sale.findUnique({
+        where: { id: previous.entityId },
+        select: { invoiceNumber: true },
+      });
+      if (previousSale) {
+        revalidatePath("/admin/sales");
+        revalidatePath("/admin/inventory");
+        revalidatePath("/admin/inventory/categories");
+        revalidatePath("/admin", "layout");
+        redirect(
+          `/admin/sales?success=${encodeURIComponent(previousSale.invoiceNumber)}`,
+        );
+      }
     }
-  );
+
+    if (isUniqueConstraintError(error)) {
+      throw new Error(
+        "This sale was already submitted. Refresh the sales register to see it.",
+      );
+    }
+    throw error;
+  }
 
   revalidatePath("/admin/sales");
   revalidatePath("/admin/inventory");

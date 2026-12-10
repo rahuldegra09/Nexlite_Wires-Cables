@@ -2,6 +2,7 @@
 
 import {
   useMemo,
+  useRef,
   useState,
   useTransition,
   type FormEvent,
@@ -20,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import AdminPageHeader from "@/components/admin/layout/admin-page-header";
+import AnimatedNumber from "@/components/admin/animated-number";
 import { notifyAdminError } from "@/components/admin/dashboard-action-feedback";
 import { recordPurchasePayment, recordSalePayment } from "./actions";
 import { paymentMethodLabel, paymentMethods } from "./payment-methods";
@@ -119,6 +121,8 @@ export default function PaymentRegister({
   const [notes, setNotes] = useState("");
   const [success, setSuccess] = useState("");
   const [pending, startTransition] = useTransition();
+  const paymentSubmissionLock = useRef(false);
+  const paymentSubmissionId = useRef<string | null>(null);
 
   const filteredDocuments = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -148,6 +152,7 @@ export default function PaymentRegister({
 
   function closePaymentForm() {
     setSelectedId(null);
+    paymentSubmissionId.current = null;
     setAmount("");
     setReferenceNumber("");
     setNotes("");
@@ -157,9 +162,15 @@ export default function PaymentRegister({
   function submitPayment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selectedDocument || !validAmount) return;
+    if (paymentSubmissionLock.current) return;
+    paymentSubmissionLock.current = true;
 
     const formData = new FormData(event.currentTarget);
     formData.set("documentId", selectedDocument.id);
+    const submissionId =
+      paymentSubmissionId.current ?? window.crypto.randomUUID();
+    paymentSubmissionId.current = submissionId;
+    formData.set("_submissionId", submissionId);
     setSuccess("");
 
     startTransition(async () => {
@@ -179,6 +190,8 @@ export default function PaymentRegister({
         notifyAdminError(
           error instanceof Error ? error.message : "Unable to record payment.",
         );
+      } finally {
+        paymentSubmissionLock.current = false;
       }
     });
   }
@@ -238,21 +251,35 @@ export default function PaymentRegister({
       <section className="grid gap-4 sm:grid-cols-3">
         <SummaryCard
           label="Outstanding"
-          value={money(summary.outstanding)}
+          value={
+            <AnimatedNumber
+              value={summary.outstanding}
+              currency="INR"
+              minimumFractionDigits={2}
+              maximumFractionDigits={2}
+            />
+          }
           description={isSales ? "Customer balances to collect" : "Supplier balances to pay"}
           icon={<Clock3 size={19} />}
           tone="amber"
         />
         <SummaryCard
           label={isSales ? "Invoices with balance" : "Purchases with balance"}
-          value={summary.openCount.toLocaleString("en-IN")}
+          value={<AnimatedNumber value={summary.openCount} />}
           description="Open items in this register"
           icon={<FileText size={19} />}
           tone={accent}
         />
         <SummaryCard
           label={isSales ? "Received to date" : "Paid to date"}
-          value={money(summary.paidTotal)}
+          value={
+            <AnimatedNumber
+              value={summary.paidTotal}
+              currency="INR"
+              minimumFractionDigits={2}
+              maximumFractionDigits={2}
+            />
+          }
           description={isSales ? "Across recorded invoices" : "Across recorded purchases"}
           icon={<CreditCard size={19} />}
           tone="emerald"
@@ -589,7 +616,7 @@ function SummaryCard({
   tone,
 }: {
   label: string;
-  value: string;
+  value: ReactNode;
   description: string;
   icon: ReactNode;
   tone: "amber" | "indigo" | "teal" | "emerald";

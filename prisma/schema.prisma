@@ -835,6 +835,15 @@ model UserPermission {
   @@index([key])
 }
 
+model SubmissionRequest {
+  id        String   @id
+  operation String
+  entityId  String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
 model AuditLog {
   id         String   @id @default(cuid())
   actorId    String?

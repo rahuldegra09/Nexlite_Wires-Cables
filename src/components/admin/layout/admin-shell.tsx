@@ -9,7 +9,6 @@ import {
 import AdminSidebar from "./admin-sidebar";
 import AdminTopbar from "./admin-topbar";
 import DashboardActionFeedback from "../dashboard-action-feedback";
-import type { AdminNotification } from "@/lib/admin-notifications";
 
 type AdminTheme = "dark" | "light";
 const ADMIN_THEME_KEY = "nexan-admin-theme";
@@ -45,7 +44,6 @@ type AdminShellProps = {
   userName: string;
   userRole: string;
   permissions: string[];
-  notifications: AdminNotification[];
 };
 
 export default function AdminShell({
@@ -53,7 +51,6 @@ export default function AdminShell({
   userName,
   userRole,
   permissions,
-  notifications,
 }: AdminShellProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -95,7 +92,6 @@ export default function AdminShell({
           <AdminTopbar
             userName={userName}
             userRole={userRole}
-            notifications={notifications}
             canAdjustInventory={permissions.includes("inventory.adjust")}
             theme={theme}
             onToggleTheme={() =>

@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
+import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import AnimatedNumber from "@/components/admin/animated-number";
 import {
   Activity,
   ArrowDownRight,
@@ -125,7 +126,7 @@ function Metric({
   href,
 }: {
   label: string;
-  value: string;
+  value: ReactNode;
   note: string;
   icon: typeof ShoppingCart;
   tint: string;
@@ -587,7 +588,13 @@ export default function DashboardWorkspace({
         <Metric
           index={0}
           label="Sales"
-          value={periodLoaded ? money(salesTotal) : "—"}
+          value={
+            periodLoaded ? (
+              <AnimatedNumber value={salesTotal} currency="INR" />
+            ) : (
+              "—"
+            )
+          }
           note={
             period === "CUSTOM" && !periodLoaded
               ? periodNote
@@ -599,7 +606,13 @@ export default function DashboardWorkspace({
         <Metric
           index={1}
           label="Purchases"
-          value={periodLoaded ? money(purchaseTotal) : "—"}
+          value={
+            periodLoaded ? (
+              <AnimatedNumber value={purchaseTotal} currency="INR" />
+            ) : (
+              "—"
+            )
+          }
           note={
             period === "CUSTOM" && !periodLoaded
               ? periodNote
@@ -611,7 +624,7 @@ export default function DashboardWorkspace({
         <Metric
           index={2}
           label="Low-stock alerts"
-          value={compactNumber(lowStockAlerts.length)}
+          value={<AnimatedNumber value={lowStockAlerts.length} />}
           note={lowStockAlerts.length ? "Items needing replenishment" : "No pending alerts"}
           icon={TriangleAlert}
           tint={lowStockAlerts.length
@@ -622,7 +635,13 @@ export default function DashboardWorkspace({
         <Metric
           index={3}
           label="Sales invoices"
-          value={periodLoaded ? compactNumber(selectedSales.length) : "—"}
+          value={
+            periodLoaded ? (
+              <AnimatedNumber value={selectedSales.length} />
+            ) : (
+              "—"
+            )
+          }
           note={
             period === "CUSTOM" && !periodLoaded
               ? periodNote
@@ -635,7 +654,7 @@ export default function DashboardWorkspace({
         <Metric
           index={4}
           label="Scrap payments"
-          value={money(scrapSales.proceeds)}
+          value={<AnimatedNumber value={scrapSales.proceeds} currency="INR" />}
           note={`${compactNumber(scrapSales.kilograms)} kg sold in the last 30 days`}
           icon={Recycle}
           tint="bg-fuchsia-50 text-fuchsia-700 dark:bg-fuchsia-400/10 dark:text-fuchsia-300"

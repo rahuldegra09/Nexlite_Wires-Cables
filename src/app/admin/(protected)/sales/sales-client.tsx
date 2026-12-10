@@ -11,6 +11,7 @@ import {
   Wallet,
 } from "lucide-react";
 import AdminPageHeader from "@/components/admin/layout/admin-page-header";
+import AnimatedNumber from "@/components/admin/animated-number";
 import { DashboardActionForm } from "@/components/admin/dashboard-action-feedback";
 import IndiaLocationFields from "@/components/forms/india-location-fields";
 import { GSTIN_PATTERN } from "@/lib/gstin";
@@ -175,7 +176,7 @@ function StatTile({
   details,
 }: {
   title: string;
-  value: string;
+  value: React.ReactNode;
   hint: string;
   accent: string;
   tone: "indigo" | "emerald" | "amber" | "sky" | "rose" | "violet";
@@ -683,7 +684,14 @@ export default function SalesClient({
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <StatTile
           title="Total Sales"
-          value={inr(metrics.totalRevenue)}
+          value={
+            <AnimatedNumber
+              value={metrics.totalRevenue}
+              currency="INR"
+              minimumFractionDigits={2}
+              maximumFractionDigits={2}
+            />
+          }
           hint={`${metrics.invoiceCount} invoices recorded`}
           accent="bg-indigo-500"
           tone="indigo"
@@ -692,7 +700,17 @@ export default function SalesClient({
 
         <StatTile
           title="Highest Selling Wire"
-          value={best ? `${fmt(best.quantityMeters)} m` : "—"}
+          value={
+            best ? (
+              <AnimatedNumber
+                value={best.quantityMeters}
+                maximumFractionDigits={3}
+                suffix=" m"
+              />
+            ) : (
+              "—"
+            )
+          }
           hint={best?.name ?? "No sales recorded"}
           accent="bg-emerald-500"
           tone="emerald"
@@ -701,7 +719,17 @@ export default function SalesClient({
 
         <StatTile
           title="Lowest Selling Wire"
-          value={least ? `${fmt(least.quantityMeters)} m` : "—"}
+          value={
+            least ? (
+              <AnimatedNumber
+                value={least.quantityMeters}
+                maximumFractionDigits={3}
+                suffix=" m"
+              />
+            ) : (
+              "—"
+            )
+          }
           hint={least?.name ?? "No sales recorded"}
           accent="bg-amber-500"
           tone="amber"
@@ -710,7 +738,14 @@ export default function SalesClient({
 
         <StatTile
           title="Today's Sales"
-          value={inr(metrics.todayRevenue)}
+          value={
+            <AnimatedNumber
+              value={metrics.todayRevenue}
+              currency="INR"
+              minimumFractionDigits={2}
+              maximumFractionDigits={2}
+            />
+          }
           hint={`${metrics.todayCount} invoices today`}
           accent="bg-sky-500"
           tone="sky"
@@ -719,7 +754,14 @@ export default function SalesClient({
 
         <StatTile
           title="Pending Payments"
-          value={inr(metrics.pendingAmount)}
+          value={
+            <AnimatedNumber
+              value={metrics.pendingAmount}
+              currency="INR"
+              minimumFractionDigits={2}
+              maximumFractionDigits={2}
+            />
+          }
           hint={`${metrics.pendingCount} invoices with balance`}
           accent="bg-rose-500"
           tone="rose"
@@ -728,7 +770,14 @@ export default function SalesClient({
 
         <StatTile
           title="This Month"
-          value={inr(metrics.monthRevenue)}
+          value={
+            <AnimatedNumber
+              value={metrics.monthRevenue}
+              currency="INR"
+              minimumFractionDigits={2}
+              maximumFractionDigits={2}
+            />
+          }
           hint="Sales value for current month"
           accent="bg-violet-500"
           tone="violet"

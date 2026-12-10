@@ -4,6 +4,12 @@ import { revalidatePath } from "next/cache";
 
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/permissions";
+import {
+  completeSubmission,
+  findCompletedSubmission,
+  getSubmissionId,
+  registerSubmission,
+} from "@/lib/submission-idempotency";
 
 const MAX_AMOUNT_CENTS = 99_999_999_999;
 const WEEKDAYS = [
@@ -177,18 +183,36 @@ function serializeEmployee(employee: {
 export async function createEmployee(formData: FormData) {
   const actor = await requirePermission("salary.employees.create");
   const data = employeeFormData(formData);
-  const employee = await prisma.$transaction(async (tx) => {
-    const created = await tx.employee.create({ data });
-    await tx.auditLog.create({
-      data: {
-        actorId: actor.id,
-        action: "CREATE_EMPLOYEE",
-        entityType: "EMPLOYEE",
-        entityId: created.id,
-      },
+  const submissionId = getSubmissionId(formData);
+  let employee;
+  try {
+    employee = await prisma.$transaction(async (tx) => {
+      await registerSubmission(tx, submissionId, "CREATE_EMPLOYEE");
+      const created = await tx.employee.create({ data });
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id,
+          action: "CREATE_EMPLOYEE",
+          entityType: "EMPLOYEE",
+          entityId: created.id,
+        },
+      });
+      await completeSubmission(tx, submissionId, created.id);
+      return created;
     });
-    return created;
-  });
+  } catch (error) {
+    const previous = await findCompletedSubmission(
+      submissionId,
+      "CREATE_EMPLOYEE",
+    );
+    if (!previous) throw error;
+
+    const existing = await prisma.employee.findUnique({
+      where: { id: previous.entityId },
+    });
+    if (!existing) throw error;
+    employee = existing;
+  }
 
   revalidatePath("/admin/salary");
   revalidatePath("/admin/salary/employees");

@@ -20,6 +20,7 @@ import {
   getAttendanceForDate,
   saveAttendance,
 } from "../payroll-actions";
+import AnimatedNumber from "@/components/admin/animated-number";
 import { notifyAdminError } from "@/components/admin/dashboard-action-feedback";
 
 type AttendanceEmployee = {
@@ -597,7 +598,18 @@ function AttendanceHistoryPanel({
         <AttendanceStat label="Saved attendance records" value={totalRows} icon={<History size={19} />} tone="indigo" />
         <AttendanceStat label="Present days" value={counts.present} icon={<CheckCircle2 size={19} />} tone="emerald" />
         <AttendanceStat label="Absent days" value={counts.absent} icon={<Clock3 size={19} />} tone="amber" />
-        <AttendanceStat label="Overtime earned" value={money.format(counts.overtime)} icon={<Clock3 size={19} />} tone="blue" />
+        <AttendanceStat
+          label="Overtime earned"
+          value={
+            <AnimatedNumber
+              value={counts.overtime}
+              currency="INR"
+              maximumFractionDigits={2}
+            />
+          }
+          icon={<Clock3 size={19} />}
+          tone="blue"
+        />
       </section>
 
       <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
@@ -757,7 +769,7 @@ function AttendanceStat({
   tone,
 }: {
   label: string;
-  value: number | string;
+  value: ReactNode;
   icon: ReactNode;
   tone: "indigo" | "emerald" | "amber" | "blue";
 }) {
@@ -772,7 +784,9 @@ function AttendanceStat({
       <div className="flex items-center justify-between gap-3">
         <div>
           <p className="text-sm font-medium text-slate-500">{label}</p>
-          <p className="mt-2 text-2xl font-bold text-slate-900">{value}</p>
+          <p className="mt-2 text-2xl font-bold text-slate-900">
+            {typeof value === "number" ? <AnimatedNumber value={value} /> : value}
+          </p>
         </div>
         <span className={`flex size-10 items-center justify-center rounded-xl ${colors[tone]}`}>
           {icon}

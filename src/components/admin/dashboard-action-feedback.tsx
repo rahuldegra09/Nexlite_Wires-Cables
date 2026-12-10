@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ComponentProps,
   type ReactNode,
@@ -70,14 +71,24 @@ export function DashboardActionForm({
 }: DashboardActionFormProps) {
   const notifyError = useContext(NotificationContext)?.notifyError;
   const [pending, setPending] = useState(false);
+  const pendingRef = useRef(false);
+  const submissionIdRef = useRef<string | null>(null);
   const { children, ...attributes } = formProps;
 
   async function handleAction(formData: FormData) {
+    if (pendingRef.current) return;
+    pendingRef.current = true;
+    const submissionId =
+      submissionIdRef.current ?? window.crypto.randomUUID();
+    submissionIdRef.current = submissionId;
+    formData.set("_submissionId", submissionId);
     setPending(true);
     try {
       const result = await action(formData);
       if (isActionError(result)) {
         notifyError?.(result.message);
+      } else {
+        submissionIdRef.current = null;
       }
     } catch (error) {
       if (isRedirectSignal(error)) throw error;
@@ -88,13 +99,16 @@ export function DashboardActionForm({
           : "The request was blocked. Please check the information and try again.",
       );
     } finally {
+      pendingRef.current = false;
       setPending(false);
     }
   }
 
   return (
     <form {...attributes} action={handleAction} aria-busy={pending}>
-      {children}
+      <fieldset disabled={pending} className="contents">
+        {children}
+      </fieldset>
       {pending && (
         <div
           role="status"

@@ -1,10 +1,11 @@
 
 "use client";
 
-import React, { useMemo, useState, useTransition } from "react";
+import React, { useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import AdminPageHeader from "@/components/admin/layout/admin-page-header";
+import AnimatedNumber from "@/components/admin/animated-number";
 import { notifyAdminError } from "@/components/admin/dashboard-action-feedback";
 import {
   Plus, Search, X, Package, Pencil, Trash2, Layers,
@@ -207,6 +208,8 @@ export default function PurchaseRegister({
   const router = useRouter();
   const addPage = mode === "add-purchase";
   const [pending, startTransition] = useTransition();
+  const purchaseSubmissionLock = useRef(false);
+  const purchaseSubmissionId = useRef<string | null>(null);
 
   const [showCatalogue, setShowCatalogue] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -603,9 +606,15 @@ export default function PurchaseRegister({
 
   function submitPurchase(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (purchaseSubmissionLock.current) return;
+    purchaseSubmissionLock.current = true;
 
     const form = event.currentTarget;
     const formData = new FormData(form);
+    const submissionId =
+      purchaseSubmissionId.current ?? window.crypto.randomUUID();
+    purchaseSubmissionId.current = submissionId;
+    formData.set("_submissionId", submissionId);
 
     formData.set(
       "itemsJson",
@@ -623,6 +632,7 @@ export default function PurchaseRegister({
     startTransition(async () => {
       try {
         await createPurchase(formData);
+        purchaseSubmissionId.current = null;
         router.push("/admin/purchases");
         setItems([blankItem(products[0]?.variants[0]?.id ?? "")]);
         setVendorId("");
@@ -637,6 +647,8 @@ export default function PurchaseRegister({
         notifyAdminError(
           error instanceof Error ? error.message : "Unable to save purchase.",
         );
+      } finally {
+        purchaseSubmissionLock.current = false;
       }
     });
   }
@@ -659,28 +671,46 @@ export default function PurchaseRegister({
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <SummaryCard
           title="Total Purchases"
-          value={summary.count.toLocaleString("en-IN")}
+          value={<AnimatedNumber value={summary.count} />}
           subtitle="Recorded entries"
           icon={<ShoppingCart size={20} />}
           tone="teal"
         />
         <SummaryCard
           title="Total Amount"
-          value={money(summary.total)}
+          value={
+            <AnimatedNumber
+              value={summary.total}
+              currency="INR"
+              maximumFractionDigits={2}
+            />
+          }
           subtitle="Recorded purchase value"
           icon={<Wallet size={20} />}
           tone="blue"
         />
         <SummaryCard
           title="Pending Payments"
-          value={money(summary.pending)}
+          value={
+            <AnimatedNumber
+              value={summary.pending}
+              currency="INR"
+              maximumFractionDigits={2}
+            />
+          }
           subtitle={`Paid: ${money(summary.paid)}`}
           icon={<Clock3 size={20} />}
           tone="amber"
         />
         <SummaryCard
           title="Material Purchases"
-          value={money(summary.materialTotal)}
+          value={
+            <AnimatedNumber
+              value={summary.materialTotal}
+              currency="INR"
+              maximumFractionDigits={2}
+            />
+          }
           subtitle="Across all catalogue materials"
           icon={<Layers size={20} />}
           tone="violet"
@@ -1598,7 +1628,7 @@ function SummaryCard({
   tone,
 }: {
   title: string;
-  value: string;
+  value: React.ReactNode;
   subtitle: string;
   icon: React.ReactNode;
   tone: "teal" | "blue" | "amber" | "violet";

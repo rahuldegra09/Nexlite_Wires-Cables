@@ -2,6 +2,7 @@
 import { Suspense } from "react";
 
 import { prisma } from "@/lib/prisma";
+import PermissionGate from "@/components/admin/permission-gate";
 import SupplierManagement from "./supplier-management";
 
 function SuppliersSkeleton() {
@@ -57,6 +58,7 @@ async function SuppliersContent() {
         contactPerson: supplier.contactPerson,
         phone: supplier.phone,
         email: supplier.email,
+        gstin: supplier.gstin,
         imageUrl: supplier.imageUrl,
         address: supplier.address,
         city: supplier.city,
@@ -78,7 +80,9 @@ async function SuppliersContent() {
 export default function SuppliersPage() {
   return (
     <Suspense fallback={<SuppliersSkeleton />}>
-      <SuppliersContent />
+      <PermissionGate permission="suppliers.view">
+        <SuppliersContent />
+      </PermissionGate>
     </Suspense>
   );
 }

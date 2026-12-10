@@ -3,24 +3,19 @@ import Image from "next/image";
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ShieldAlert } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import nexlogo from "@/assets/nex logo.png";
-type AuthFormProps = {
-  mode: "login" | "signup";
-  registrationClosed?: boolean;
-};
-
 export default function AuthForm({
-  mode,
-  registrationClosed = false,
-}: AuthFormProps) {
+  accessDenied = false,
+}: {
+  accessDenied?: boolean;
+}) {
   const router = useRouter();
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-
-  const isLogin = mode === "login";
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -34,46 +29,19 @@ export default function AuthForm({
 
     const password = String(formData.get("password") ?? "");
 
-    const name = String(formData.get("name") ?? "").trim();
-
     if (!email || !password) {
       setError("Please enter your email and password.");
       return;
     }
 
-    if (!isLogin) {
-      const confirmPassword = String(formData.get("confirmPassword") ?? "");
-
-      if (!name) {
-        setError("Please enter your full name.");
-        return;
-      }
-
-      if (password !== confirmPassword) {
-        setError("Passwords do not match.");
-        return;
-      }
-
-      if (password.length < 8) {
-        setError("Password must contain at least 8 characters.");
-        return;
-      }
-    }
-
     setLoading(true);
 
     try {
-      const result = isLogin
-        ? await authClient.signIn.email({
-            email,
-            password,
-            rememberMe: true,
-          })
-        : await authClient.signUp.email({
-            name,
-            email,
-            password,
-          });
+      const result = await authClient.signIn.email({
+        email,
+        password,
+        rememberMe: true,
+      });
 
       if (result.error) {
         setError(
@@ -92,8 +60,8 @@ export default function AuthForm({
   }
 
   return (
-    <main className="min-h-screen bg-gray-900 text-gray-900 flex items-center justify-center p-3 sm:p-6">
-      <div className="w-full max-w-6xl bg-white shadow-xl rounded-2xl overflow-hidden flex min-h-[680px]">
+    <main className="admin-auth min-h-screen text-slate-900 flex items-center justify-center p-3 sm:p-6">
+      <div className="w-full max-w-6xl border border-white/70 bg-white/55 shadow-2xl shadow-slate-900/10 backdrop-blur-2xl rounded-[2rem] overflow-hidden flex min-h-[680px]">
         {/* FORM SECTION */}
         <div className="w-full lg:w-1/2 flex flex-col justify-center p-7 sm:p-12 lg:p-14">
           <Link href="/" className="inline-flex items-center gap-3 mb-10">
@@ -116,57 +84,41 @@ export default function AuthForm({
 
           <div className="max-w-md w-full mx-auto">
             <div className="mb-8">
-              <p className="text-sm font-semibold text-green-700 mb-3">
+              <p className="text-sm font-semibold text-indigo-700 mb-3">
                 SECURE WAREHOUSE PORTAL
               </p>
 
               <h2 className="text-3xl sm:text-4xl font-bold tracking-tight">
-                {isLogin ? "Welcome back." : "Create your account."}
+                Welcome back.
               </h2>
 
               <p className="text-gray-500 mt-3">
-                {isLogin
-                  ? "Sign in to manage your warehouse operations."
-                  : "Set up your initial warehouse owner account."}
+                Sign in to manage your warehouse operations.
               </p>
             </div>
 
-            {registrationClosed && !isLogin ? (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-5">
-                <h3 className="font-semibold text-amber-900">
-                  Registration is closed
-                </h3>
-                <p className="text-sm text-amber-800 mt-2">
-                  The initial owner account has already been created. Contact
-                  the warehouse owner to request an account.
-                </p>
-                <Link
-                  href="/admin/login"
-                  className="inline-block mt-4 text-sm font-semibold text-green-700 hover:underline"
-                >
-                  Go to login
-                </Link>
+            {accessDenied && (
+              <div
+                role="alert"
+                className="mb-5 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 p-4 text-amber-950 shadow-sm dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-100"
+              >
+                <ShieldAlert className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-300" size={19} />
+                <div>
+                  <p className="text-sm font-bold">Access denied</p>
+                  <p className="mt-1 text-xs leading-5 text-amber-900/80 dark:text-amber-100/80">
+                    Your permission to view that section is no longer available.
+                    Sign in again or contact your administrator.
+                  </p>
+                </div>
               </div>
-            ) : (
-              <>
+            )}
 
-                <form onSubmit={handleSubmit} className="space-y-5">
-                  {!isLogin && (
-                    <div>
-                      <label className="block text-sm font-medium mb-2">
-                        Full Name
-                      </label>
-                      <input
-                        name="name"
-                        type="text"
-                        autoComplete="name"
-                        placeholder="Enter your full name"
-                        required
-                        className="w-full px-5 py-4 rounded-xl bg-gray-100 border border-gray-200 outline-none focus:bg-white focus:border-green-500 transition"
-                      />
-                    </div>
-                  )}
-
+            <form
+              action="/admin/login"
+              method="post"
+              onSubmit={handleSubmit}
+              className="space-y-5"
+            >
                   <div>
                     <label className="block text-sm font-medium mb-2">
                       Email Address
@@ -177,7 +129,7 @@ export default function AuthForm({
                       autoComplete="email"
                       placeholder="Enter your email"
                       required
-                      className="w-full px-5 py-4 rounded-xl bg-gray-100 border border-gray-200 outline-none focus:bg-white focus:border-green-500 transition"
+                      className="w-full px-5 py-4 rounded-xl bg-white/55 border border-white/80 outline-none backdrop-blur-xl focus:bg-white/85 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100/70 transition"
                     />
                   </div>
 
@@ -189,41 +141,22 @@ export default function AuthForm({
                       <input
                         name="password"
                         type={showPassword ? "text" : "password"}
-                        autoComplete={
-                          isLogin ? "current-password" : "new-password"
-                        }
+                        autoComplete="current-password"
                         placeholder="Enter your password"
                         minLength={8}
                         required
-                        className="w-full px-5 py-4 pr-20 rounded-xl bg-gray-100 border border-gray-200 outline-none focus:bg-white focus:border-green-500 transition"
+                        className="w-full px-5 py-4 pr-20 rounded-xl bg-white/55 border border-white/80 outline-none backdrop-blur-xl focus:bg-white/85 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100/70 transition"
                       />
 
                       <button
                         type="button"
                         onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-semibold text-gray-500"
+                        className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-semibold text-indigo-700"
                       >
                         {showPassword ? "Hide" : "Show"}
                       </button>
                     </div>
                   </div>
-
-                  {!isLogin && (
-                    <div>
-                      <label className="block text-sm font-medium mb-2">
-                        Confirm Password
-                      </label>
-                      <input
-                        name="confirmPassword"
-                        type="password"
-                        autoComplete="new-password"
-                        placeholder="Confirm your password"
-                        minLength={8}
-                        required
-                        className="w-full px-5 py-4 rounded-xl bg-gray-100 border border-gray-200 outline-none focus:bg-white focus:border-green-500 transition"
-                      />
-                    </div>
-                  )}
 
                   {error && (
                     <div
@@ -237,29 +170,11 @@ export default function AuthForm({
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full bg-green-500 hover:bg-green-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold py-4 rounded-xl shadow-sm transition flex items-center justify-center gap-2"
+                    className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold py-4 rounded-xl shadow-lg shadow-indigo-900/15 transition flex items-center justify-center gap-2"
                   >
-                    {loading
-                      ? "Please wait..."
-                      : isLogin
-                        ? "Sign In"
-                        : "Create Owner Account"}
+                    {loading ? "Please wait..." : "Sign In"}
                   </button>
-                </form>
-
-                <p className="text-sm text-center text-gray-500 mt-7">
-                  {isLogin
-                    ? "Don't have an account?"
-                    : "Already have an account?"}{" "}
-                  <Link
-                    href={isLogin ? "/admin/signup" : "/admin/login"}
-                    className="font-semibold text-green-700 hover:underline"
-                  >
-                    {isLogin ? "Create account" : "Sign in"}
-                  </Link>
-                </p>
-              </>
-            )}
+            </form>
           </div>
 
           <p className="text-xs text-gray-400 text-center mt-10">
@@ -268,13 +183,13 @@ export default function AuthForm({
         </div>
 
         {/* GREEN VISUAL SECTION */}
-        <div className="hidden lg:flex lg:w-1/2 bg-green-100 relative overflow-hidden items-center justify-center p-12">
-          <div className="absolute w-[500px] h-[500px] rounded-full border border-green-300/60" />
-          <div className="absolute w-[370px] h-[370px] rounded-full border border-green-300/60" />
-          <div className="absolute w-[240px] h-[240px] rounded-full border border-green-300/60" />
+        <div className="hidden lg:flex lg:w-1/2 bg-gradient-to-br from-indigo-200/65 via-sky-100/45 to-blue-200/60 relative overflow-hidden items-center justify-center p-12">
+          <div className="absolute w-[500px] h-[500px] rounded-full border border-white/65" />
+          <div className="absolute w-[370px] h-[370px] rounded-full border border-white/65" />
+          <div className="absolute w-[240px] h-[240px] rounded-full border border-white/65" />
 
           <div className="relative z-10 max-w-md">
-            <div className="w-20 h-20 rounded-3xl bg-green-600 text-white flex items-center justify-center shadow-xl mb-10">
+            <div className="w-20 h-20 rounded-3xl bg-indigo-600/90 text-white flex items-center justify-center shadow-xl shadow-indigo-900/15 mb-10 backdrop-blur-xl">
               <svg
                 viewBox="0 0 24 24"
                 fill="none"
@@ -286,16 +201,16 @@ export default function AuthForm({
               </svg>
             </div>
 
-            <h2 className="text-4xl font-bold text-green-950 leading-tight">
+            <h2 className="text-4xl font-bold text-slate-950 leading-tight">
               Manage your warehouse with confidence.
             </h2>
 
-            <p className="mt-6 text-green-800 leading-7">
+            <p className="mt-6 text-slate-700 leading-7">
               Manage products, monitor stock levels, track inventory movements
               and keep your warehouse operations organised in one secure place.
             </p>
 
-            <div className="mt-10 space-y-4 text-sm text-green-900">
+            <div className="mt-10 space-y-4 text-sm text-slate-800">
               <p>✓ Centralised product management</p>
               <p>✓ Accurate inventory tracking</p>
               <p>✓ Secure owner and staff access</p>

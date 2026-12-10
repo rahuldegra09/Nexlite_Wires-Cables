@@ -1,0 +1,2 @@
+ALTER TABLE "CompanyProfile"
+ADD COLUMN "igstRate" DECIMAL(5,2) NOT NULL DEFAULT 0;

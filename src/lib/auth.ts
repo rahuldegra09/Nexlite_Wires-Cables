@@ -1,8 +1,13 @@
 
 import { betterAuth } from "better-auth";
-import { APIError, createAuthMiddleware } from "better-auth/api";
 import { prismaAdapter } from "better-auth/adapters/prisma";
+import { admin } from "better-auth/plugins";
+
 import { prisma } from "@/lib/prisma";
+import {
+  authAccessControl,
+  authRoles,
+} from "@/lib/auth-roles";
 
 export const auth = betterAuth({
   appName: "Nexlite Warehouse",
@@ -13,6 +18,7 @@ export const auth = betterAuth({
 
   emailAndPassword: {
     enabled: true,
+    disableSignUp: true,
     minPasswordLength: 8,
     maxPasswordLength: 128,
     autoSignIn: true,
@@ -20,12 +26,6 @@ export const auth = betterAuth({
 
   user: {
     additionalFields: {
-      role: {
-        type: "string",
-        required: false,
-        defaultValue: "STAFF",
-        input: false,
-      },
       disabled: {
         type: "boolean",
         required: false,
@@ -35,47 +35,19 @@ export const auth = betterAuth({
     },
   },
 
-  // Only the first account can register itself.
-  // It becomes the warehouse owner.
-  hooks: {
-  before: createAuthMiddleware(async (ctx) => {
-    if (ctx.path === "/sign-up/email") {
-      const userCount = await prisma.user.count();
-
-      if (userCount > 0) {
-        throw new APIError("FORBIDDEN", {
-          message:
-            "Registration is closed. Contact the warehouse owner for an account.",
-        });
-      }
-    }
-  }),
-},
-
-  databaseHooks: {
-    user: {
-      create: {
-        before: async (user) => {
-          const userCount = await prisma.user.count();
-
-          return {
-            data: {
-              ...user,
-              role: userCount === 0 ? "OWNER" : "STAFF",
-              disabled: false,
-            },
-          };
-        },
-      },
-    },
-  },
+  plugins: [
+    admin({
+      ac: authAccessControl,
+      roles: authRoles,
+      adminRoles: ["OWNER", "ADMIN"],
+      defaultRole: "STAFF",
+    }),
+  ],
 
   session: {
     expiresIn: 60 * 60 * 24 * 7,
     updateAge: 60 * 60 * 24,
   },
 
-  trustedOrigins: [
-    "http://localhnp",
-  ],
+  trustedOrigins: ["http://localhost:3000"],
 });

@@ -1,45 +1,75 @@
 
 import Link from "next/link";
-import { ArrowUpRight, Cable } from "lucide-react";
-import type { Product } from "@/data/products";
+import Image from "next/image";
+import { ArrowUpRight } from "lucide-react";
+import type { PublicProduct } from "@/lib/public-catalogue";
 
 export default function ProductCard({
   product,
 }: {
-  product: Product;
+  product: PublicProduct;
 }) {
   return (
-    <article className="overflow-hidden rounded-[6px] border border-border bg-white transition duration-200 hover:-translate-y-[5px] hover:shadow-[0_12px_30px_rgba(20,40,60,0.08)]">
+    <article className="group overflow-hidden rounded-3xl border border-white/70 bg-seafoam shadow-[9px_9px_22px_#e5d9d0,-9px_-9px_22px_#fffaf6] transition duration-300 hover:-translate-y-1 hover:shadow-[13px_13px_28px_#ead3c2,-13px_-13px_28px_#fffaf6]">
       <Link
-        href={`/products/${product.slug}`}
-        className="relative block bg-[#edf1f5] p-5"
+        href={`/products/${product.id}`}
+        className="relative block overflow-hidden p-4"
         aria-label={`View ${product.name}`}
       >
-        <div className="relative grid h-[210px] place-items-center overflow-hidden rounded bg-[radial-gradient(circle_at_50%_45%,#fff_0%,#dfe7ee_75%)]">
-          <div className="grid size-[125px] place-items-center rounded-full border-[16px] border-[#da753b] text-[#bd5b2b] shadow-[8px_10px_0_#9b4928]">
-            <Cable className="size-[65px]" size={65} strokeWidth={1.2} />
-          </div>
-          <span className="absolute bottom-3 left-3 text-[9px] font-extrabold tracking-[1px] text-muted">{product.sku}</span>
+        <div className="relative h-52 overflow-hidden rounded-2xl bg-seafoam shadow-[inset_5px_5px_12px_#e5d9d0,inset_-5px_-5px_12px_#fffaf6]">
+          {product.categoryImageUrl ? (
+            <Image
+              src={product.categoryImageUrl}
+              alt={`${product.name} cable`}
+              fill
+              unoptimized
+              sizes="(max-width: 650px) 100vw, (max-width: 1024px) 50vw, 33vw"
+              className="object-contain p-3 transition duration-500 group-hover:scale-[1.04]"
+            />
+          ) : (
+            <Image
+              src="/media/cable-product-placeholder.svg"
+              alt={`Illustrative cable profile for ${product.name}`}
+              fill
+              sizes="(max-width: 650px) 100vw, (max-width: 1024px) 50vw, 33vw"
+              className="object-contain p-3 transition duration-500 group-hover:scale-[1.04]"
+            />
+          )}
+          <span className="absolute bottom-2 left-2 rounded-full border border-white/70 bg-white/80 px-2.5 py-1 text-[9px] font-bold tracking-[0.12em] text-deep-teal backdrop-blur">
+            {product.categoryLabel}
+          </span>
+          <span           className="absolute right-2 top-2 rounded-full bg-white/80 px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.12em] text-stone backdrop-blur">
+            {product.materialName}
+          </span>
         </div>
-        <span className="absolute bottom-[14px] right-[14px] grid size-[35px] place-items-center rounded-full bg-white text-navy">
+        <span className="absolute bottom-7 right-7 grid size-10 translate-y-1 place-items-center rounded-full bg-white text-deep-teal shadow-md transition duration-300 group-hover:translate-y-0 group-hover:bg-copper group-hover:text-white">
           <ArrowUpRight size={20} />
         </span>
       </Link>
 
-      <div className="p-[21px]">
-        <span className="mb-[9px] inline-block text-[9px] font-extrabold tracking-[2px] text-orange">{product.category}</span>
-
-        <Link href={`/products/${product.slug}`}>
-          <h3 className="mb-[10px] text-[17px] font-bold text-navy">{product.name}</h3>
+      <div className="px-5 pb-6 pt-2 sm:px-6">
+        <Link href={`/products/${product.id}`}>
+          <h3 className="text-lg font-bold tracking-tight text-deep-teal transition group-hover:text-copper">
+            {product.name}
+          </h3>
         </Link>
 
-        <p className="mb-[18px] mt-3 min-h-[41px] text-xs leading-[1.7] text-muted">{product.shortDescription}</p>
+        <p className="mt-2 min-h-11 text-sm leading-6 text-stone">
+          {product.shortDescription}
+        </p>
+
+        <p className="mt-3 text-xs leading-5 text-stone">
+          <span className="font-semibold text-deep-teal">Sizes: </span>
+          {product.sizeOptions.slice(0, 4).join(" · ")} sq mm
+          {product.sizeOptions.length > 4 &&
+            ` · +${product.sizeOptions.length - 4} more`}
+        </p>
 
         <Link
-          href={`/products/${product.slug}`}
-          className="inline-flex items-center gap-[7px] text-[13px] font-extrabold text-navy hover:text-orange"
+          href={`/products/${product.id}`}
+          className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-deep-teal transition hover:text-copper"
         >
-          View Product <ArrowUpRight size={16} />
+          Product details <ArrowUpRight size={16} />
         </Link>
       </div>
     </article>

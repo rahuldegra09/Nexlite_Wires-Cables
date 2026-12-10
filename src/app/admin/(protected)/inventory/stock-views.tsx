@@ -1,31 +1,62 @@
-
 "use client";
 
+import { useMemo, useState, type ReactNode } from "react";
+import Image from "next/image";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Clock3,
+  Boxes,
+  Filter,
+  Package,
+  Pencil,
+  Recycle,
+  Trash2,
+  X,
+} from "lucide-react";
+import { LOW_STOCK_THRESHOLD_METERS } from "@/lib/inventory-constants";
+import { DashboardActionForm } from "@/components/admin/dashboard-action-feedback";
+import {
+  deleteInventoryEntry,
+  updateInventoryEntry,
+} from "./actions";
 
-type StockRow = {
+type InventoryLedgerRow = {
   id: string;
+  inventoryUnitId: string;
   unitCode: string;
   unitType: string;
-  initialMeters: number;
+  movementType: string;
+  quantityPieces: number;
+  quantityMeters: number;
+  createdAt: string;
+  notes: string | null;
+  referenceNumber: string | null;
+  saleId: string | null;
+  invoiceNumber: string | null;
+  materialName: string;
+  categoryName: string;
+  imageUrl: string | null;
+  coreLabel: string | null;
+  sizeMm: string;
+  warehouseName: string;
+  supplierName: string | null;
+  currentStockMeters: number;
+  canManageEntry: boolean;
+};
+
+type StockRow = {
+  unitCode: string;
+  unitType: string;
   remainingMeters: number;
   status: string;
-  createdAt: string;
   materialName: string;
   categoryName: string;
   coreLabel: string | null;
   sizeMm: string;
   warehouseName: string;
   supplierName: string | null;
-  saleDeductions: {
-    id: string;
-    quantityMeters: number;
-    createdAt: string;
-    saleId: string | null;
-    invoiceNumber: string;
-    customerName: string;
-  }[];
 };
 
 type CatalogueRow = {
@@ -34,6 +65,7 @@ type CatalogueRow = {
   categoryName: string;
   coreLabel: string | null;
   sizeMm: string;
+  defaultSaleRate: number | null;
 };
 
 type Variety = {
@@ -41,29 +73,74 @@ type Variety = {
   category: string;
   core: string | null;
   size: string;
+  defaultSaleRate: number | null;
   total: number;
   units: number;
   records: StockRow[];
 };
 
-const LOW_STOCK_METERS = 90;
 const HIGH_STOCK_METERS = 450;
+const MAX_BOXES_PER_ENTRY = 11_111_111;
 
 const fmt = (n: number) =>
   `${n.toLocaleString("en-IN", {
     maximumFractionDigits: 3,
   })} m`;
 
+function formatDate(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+
+  const indiaTime = new Date(date.getTime() + 330 * 60 * 1000);
+  const month = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ][indiaTime.getUTCMonth()];
+  const hours = indiaTime.getUTCHours();
+  const displayHours = hours % 12 || 12;
+  const minutes = String(indiaTime.getUTCMinutes()).padStart(2, "0");
+
+  return `${indiaTime.getUTCDate()} ${month} ${indiaTime.getUTCFullYear()}, ${displayHours}:${minutes} ${hours >= 12 ? "PM" : "AM"}`;
+}
+
+function movementPresentation(type: string) {
+  switch (type) {
+    case "RECEIPT":
+      return { label: "Added · supplier receipt", direction: "in" as const };
+    case "MANUFACTURE":
+      return { label: "Added · manufactured", direction: "in" as const };
+    case "SALE":
+      return { label: "Subtracted · sale", direction: "out" as const };
+    case "SCRAP":
+      return { label: "Subtracted · moved to scrap", direction: "out" as const };
+    default:
+      return {
+        label: type.replaceAll("_", " ").toLowerCase(),
+        direction: "neutral" as const,
+      };
+  }
+}
+
 const keyOf = (
   material: string,
   category: string,
   core: string | null,
-  size: string
+  size: string,
 ) => `${material}::${category}::${core ?? ""}::${size}`;
 
 function stockStatus(meters: number) {
   if (meters <= 0) return "OUT";
-  if (meters <= LOW_STOCK_METERS) return "LOW";
+  if (meters <= LOW_STOCK_THRESHOLD_METERS) return "LOW";
   if (meters >= HIGH_STOCK_METERS) return "HIGH";
   return "NORMAL";
 }
@@ -117,16 +194,34 @@ function statusClasses(status: string) {
 export default function StockViews({
   records,
   catalogue,
+  ledger,
+  scrapContent,
+  scrapCount,
+  initialSection,
 }: {
   records: StockRow[];
   catalogue: CatalogueRow[];
+  ledger: InventoryLedgerRow[];
+  scrapContent: ReactNode;
+  scrapCount: number;
+  initialSection: "stock" | "records" | "scrap";
 }) {
   const [expandedMaterials, setExpandedMaterials] = useState<string[]>([]);
   const [expandedCategories, setExpandedCategories] = useState<string[]>([]);
-  const [recordsOpen, setRecordsOpen] = useState(false);
-  const [expandedRecords, setExpandedRecords] = useState<string[]>([]);
+  const [editingEntry, setEditingEntry] =
+    useState<InventoryLedgerRow | null>(null);
+  const [deletingEntry, setDeletingEntry] =
+    useState<InventoryLedgerRow | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
+  const [recordSearchQuery, setRecordSearchQuery] = useState("");
+  const [recordMaterialFilter, setRecordMaterialFilter] = useState("");
+  const [recordCategoryFilter, setRecordCategoryFilter] = useState("");
+  const [recordMovementFilter, setRecordMovementFilter] = useState("");
+  const [recordWarehouseFilter, setRecordWarehouseFilter] = useState("");
+  const [activeSection, setActiveSection] = useState<
+    "stock" | "records" | "scrap"
+  >(initialSection);
 
   // Hover works on desktop; clicking opens the same details on touch screens.
   const [activeSummary, setActiveSummary] = useState<string | null>(null);
@@ -134,12 +229,12 @@ export default function StockViews({
   const toggle = (
     key: string,
     current: string[],
-    setter: (value: string[]) => void
+    setter: (value: string[]) => void,
   ) => {
     setter(
       current.includes(key)
         ? current.filter((item) => item !== key)
-        : [...current, key]
+        : [...current, key],
     );
   };
 
@@ -152,7 +247,7 @@ export default function StockViews({
         item.materialName,
         item.categoryName,
         item.coreLabel,
-        item.sizeMm
+        item.sizeMm,
       );
 
       if (!map.has(key)) {
@@ -161,6 +256,7 @@ export default function StockViews({
           category: item.categoryName,
           core: item.coreLabel,
           size: item.sizeMm,
+          defaultSaleRate: item.defaultSaleRate,
           total: 0,
           units: 0,
           records: [],
@@ -175,7 +271,7 @@ export default function StockViews({
         row.materialName,
         row.categoryName,
         row.coreLabel,
-        row.sizeMm
+        row.sizeMm,
       );
 
       const item = map.get(key);
@@ -192,27 +288,21 @@ export default function StockViews({
         a.material.localeCompare(b.material) ||
         a.category.localeCompare(b.category) ||
         (a.core ?? "").localeCompare(b.core ?? "") ||
-        Number(a.size) - Number(b.size)
+        Number(a.size) - Number(b.size),
     );
   }, [records, catalogue]);
 
   // Summary calculations use the complete inventory, not search results.
   const totalMeters = stock.reduce((sum, item) => sum + item.total, 0);
 
-  const lowItems = stock.filter(
-    (item) => stockStatus(item.total) === "LOW"
-  );
+  const lowItems = stock.filter((item) => stockStatus(item.total) === "LOW");
 
-  const highItems = stock.filter(
-    (item) => stockStatus(item.total) === "HIGH"
-  );
+  const highItems = stock.filter((item) => stockStatus(item.total) === "HIGH");
 
-  const outItems = stock.filter(
-    (item) => stockStatus(item.total) === "OUT"
-  );
+  const outItems = stock.filter((item) => stockStatus(item.total) === "OUT");
 
   const activeRecords = records.filter(
-    (item) => item.status === "ACTIVE" && item.remainingMeters > 0
+    (item) => item.status === "ACTIVE" && item.remainingMeters > 0,
   );
 
   const lowMeters = lowItems.reduce((sum, item) => sum + item.total, 0);
@@ -248,8 +338,8 @@ export default function StockViews({
       items: outItems,
     },
     active: {
-      title: "Active inventory units",
-      subtitle: `${activeRecords.length} individual units with remaining cable`,
+      title: "Active stock entries",
+      subtitle: `${activeRecords.length} entries with remaining cable`,
       items: stock.filter((item) => item.units > 0),
     },
   };
@@ -277,11 +367,77 @@ export default function StockViews({
         ]),
       ];
 
-      return values.some((value) =>
-        value.toLowerCase().includes(search)
-      );
+      return values.some((value) => value.toLowerCase().includes(search));
     });
   }, [stock, search]);
+
+  const recordMaterials = useMemo(
+    () => [...new Set(ledger.map((entry) => entry.materialName))].sort(),
+    [ledger],
+  );
+  const recordCategories = useMemo(
+    () =>
+      [
+        ...new Set(
+          ledger
+            .filter(
+              (entry) =>
+                !recordMaterialFilter ||
+                entry.materialName === recordMaterialFilter,
+            )
+            .map((entry) => entry.categoryName),
+        ),
+      ].sort(),
+    [ledger, recordMaterialFilter],
+  );
+  const recordMovementTypes = useMemo(
+    () => [...new Set(ledger.map((entry) => entry.movementType))].sort(),
+    [ledger],
+  );
+  const recordWarehouses = useMemo(
+    () => [...new Set(ledger.map((entry) => entry.warehouseName))].sort(),
+    [ledger],
+  );
+
+  const filteredLedger = useMemo(() => {
+    const query = recordSearchQuery.trim().toLowerCase();
+    return ledger.filter((entry) => {
+      const matchesSearch =
+        !query ||
+        [
+          entry.materialName,
+          entry.categoryName,
+          entry.coreLabel ?? "",
+          entry.sizeMm,
+          entry.unitCode,
+          entry.unitType,
+          entry.movementType,
+          entry.warehouseName,
+          entry.supplierName ?? "",
+          entry.invoiceNumber ?? "",
+          entry.referenceNumber ?? "",
+        ].some((value) => value.toLowerCase().includes(query));
+
+      return (
+        matchesSearch &&
+        (!recordMaterialFilter ||
+          entry.materialName === recordMaterialFilter) &&
+        (!recordCategoryFilter ||
+          entry.categoryName === recordCategoryFilter) &&
+        (!recordMovementFilter ||
+          entry.movementType === recordMovementFilter) &&
+        (!recordWarehouseFilter ||
+          entry.warehouseName === recordWarehouseFilter)
+      );
+    });
+  }, [
+    ledger,
+    recordSearchQuery,
+    recordMaterialFilter,
+    recordCategoryFilter,
+    recordMovementFilter,
+    recordWarehouseFilter,
+  ]);
 
   // Group filtered varieties by material.
   const materials = useMemo(() => {
@@ -322,7 +478,7 @@ export default function StockViews({
   }, [filteredStock]);
 
   // Reusable interactive summary tile.
-  const SummaryTile = ({
+  const renderSummaryTile = ({
     id,
     title,
     value,
@@ -346,9 +502,7 @@ export default function StockViews({
         className="group relative min-w-0"
         onMouseEnter={() => setActiveSummary(id)}
         onMouseLeave={() =>
-          setActiveSummary((current) =>
-            current === id ? null : current
-          )
+          setActiveSummary((current) => (current === id ? null : current))
         }
       >
         <button
@@ -357,31 +511,29 @@ export default function StockViews({
           aria-label={`${title}. Show details`}
           onFocus={() => setActiveSummary(id)}
           onBlur={(event) => {
-            if (!event.currentTarget.parentElement?.contains(
-              event.relatedTarget as Node | null
-            )) {
+            if (
+              !event.currentTarget.parentElement?.contains(
+                event.relatedTarget as Node | null,
+              )
+            ) {
               setActiveSummary(null);
             }
           }}
           onClick={() =>
-            setActiveSummary((current) => current === id ? null : id)
+            setActiveSummary((current) => (current === id ? null : id))
           }
           className={`flex h-full  w-full flex-col rounded-2xl border p-4 text-left shadow-sm transition duration-200 hover:-translate-y-1 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-indigo-400 ${colour}`}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold opacity-80">
-              {title}
-            </span>
-            <span className="text-lg opacity-70">{icon}</span>
+            <span className="text-xs font-semibold text-white">{title}</span>
+            <span className="text-lg text-white">{icon}</span>
           </div>
 
-          <p className=" break-words text-2xl font-extrabold tabular-nums sm:text-3xl">
+          <p className="break-words text-2xl font-extrabold tabular-nums text-white sm:text-3xl">
             {value}
           </p>
 
-          <p className=" pt-2 text-[11px] opacity-75">
-            {subtitle}
-          </p>
+          <p className="pt-2 text-[11px] text-white">{subtitle}</p>
         </button>
 
         {/* Hover/focus/tap detail panel */}
@@ -392,7 +544,7 @@ export default function StockViews({
               : "invisible translate-y-2 opacity-0"
           }`}
         >
-          <div className="max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-3 shadow-2xl sm:min-w-64">
+          <div className="max-h-72 min-w-0 overflow-y-auto rounded-xl border border-slate-200 bg-white p-3 shadow-2xl">
             <div className="border-b border-slate-100 pb-2">
               <p className="text-sm font-bold text-slate-900">
                 {summaryDetails[id].title}
@@ -418,7 +570,7 @@ export default function StockViews({
                         item.material,
                         item.category,
                         item.core,
-                        item.size
+                        item.size,
                       )}
                       className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-2.5 py-2"
                     >
@@ -461,105 +613,156 @@ export default function StockViews({
 
   return (
     <div className="space-y-6">
+      <div
+        role="tablist"
+        aria-label="Inventory sections"
+        className="grid w-full grid-cols-3 gap-1.5 rounded-2xl border border-slate-200/80 bg-white/80 p-2 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-900/80 sm:gap-2"
+      >
+        {(
+          [
+            {
+              id: "stock",
+              label: "Total Stock",
+              mobileLabel: "Stock",
+              count: stock.length,
+              icon: Boxes,
+            },
+            {
+              id: "records",
+              label: "Inventory Records",
+              mobileLabel: "Records",
+              count: filteredLedger.length,
+              icon: Package,
+            },
+            {
+              id: "scrap",
+              label: "Scrap",
+              mobileLabel: "Scrap",
+              count: scrapCount,
+              icon: Recycle,
+            },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const selected = activeSection === tab.id;
 
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              id={`inventory-${tab.id}-tab`}
+              aria-selected={selected}
+              aria-controls={`inventory-${tab.id}-panel`}
+              onClick={() => setActiveSection(tab.id)}
+              className={`flex min-w-0 items-center justify-center gap-1 rounded-xl px-1.5 py-3 text-[11px] font-bold transition duration-200 sm:gap-2 sm:px-4 sm:text-sm ${
+                selected
+                  ? "bg-slate-900 text-white shadow-lg shadow-slate-900/15 dark:bg-slate-700"
+                  : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+              }`}
+            >
+              <Icon size={16} className="hidden shrink-0 sm:block" />
+              <span className="truncate">
+                <span className="sm:hidden">{tab.mobileLabel}</span>
+                <span className="hidden sm:inline">{tab.label}</span>
+              </span>
+              <span
+                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] sm:px-2 sm:text-xs ${
+                  selected
+                    ? "bg-white text-slate-900"
+                    : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300"
+                }`}
+              >
+                {tab.count.toLocaleString("en-IN")}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div
+        id="inventory-stock-panel"
+        role="tabpanel"
+        aria-labelledby="inventory-stock-tab"
+        hidden={activeSection !== "stock"}
+        className="space-y-6 motion-safe:animate-[dashboard-enter_360ms_ease-out_both]"
+      >
       {/* TOP SUMMARY — ALL TILES OUTSIDE TOTAL STOCK */}
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <h2 className="text-base font-bold text-slate-900">
-              Inventory Summary
-            </h2>
-            <p className="mt-1 text-xs text-slate-500">
-              Hover over a tile or tap it to inspect the stock details.
-            </p>
-          </div>
-
-          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">
-            Live stock
-          </span>
-        </div>
-
+      <section className="space-y-10">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-          <SummaryTile
-            id="total"
-            title="Total available stock"
-            value={fmt(totalMeters)}
-            subtitle="Remaining cable length"
-            icon="◉"
-            colour="border-indigo-200 bg-indigo-50 text-indigo-950"
-            details={summaryDetails.total.items}
-          />
+          {renderSummaryTile({
+            id: "total",
+            title: "Total available stock",
+            value: fmt(totalMeters),
+            subtitle: "Remaining cable length",
+            icon: "◉",
+            colour:
+              "border-indigo-500 bg-gradient-to-br from-indigo-600 to-indigo-800 text-white",
+            details: summaryDetails.total.items,
+          })}
 
-          <SummaryTile
-            id="varieties"
-            title="Cable varieties"
-            value={String(stock.length)}
-            subtitle="All catalogue combinations"
-            icon="▦"
-            colour="border-slate-200 bg-white text-slate-900"
-            details={summaryDetails.varieties.items}
-          />
+          {renderSummaryTile({
+            id: "varieties",
+            title: "Cable varieties",
+            value: String(stock.length),
+            subtitle: "All catalogue combinations",
+            icon: "▦",
+            colour:
+              "border-blue-500 bg-gradient-to-br from-blue-600 to-blue-800 text-white",
+            details: summaryDetails.varieties.items,
+          })}
 
-          <SummaryTile
-            id="low"
-            title="Low stock"
-            value={String(lowItems.length)}
-            subtitle={`< ${LOW_STOCK_METERS} m per variety`}
-            icon="↓"
-            colour="border-rose-200 bg-rose-50 text-rose-900"
-            details={summaryDetails.low.items}
-          />
+          {renderSummaryTile({
+            id: "low",
+            title: "Low stock",
+            value: String(lowItems.length),
+            subtitle: `≤ ${LOW_STOCK_THRESHOLD_METERS} m per variety`,
+            icon: "↓",
+            colour:
+              "border-amber-500 bg-gradient-to-br from-amber-600 to-amber-800 text-white",
+            details: summaryDetails.low.items,
+          })}
 
-          <SummaryTile
-            id="high"
-            title="High stock"
-            value={String(highItems.length)}
-            subtitle={`> ${HIGH_STOCK_METERS}+ m per variety`}
-            icon="↑"
-            colour="border-emerald-200 bg-emerald-50 text-emerald-900"
-            details={summaryDetails.high.items}
-          />
+          {renderSummaryTile({
+            id: "high",
+            title: "High stock",
+            value: String(highItems.length),
+            subtitle: `> ${HIGH_STOCK_METERS}+ m per variety`,
+            icon: "↑",
+            colour:
+              "border-emerald-500 bg-gradient-to-br from-emerald-600 to-emerald-800 text-white",
+            details: summaryDetails.high.items,
+          })}
 
-          <SummaryTile
-            id="out"
-            title="Out of stock"
-            value={String(outItems.length)}
-            subtitle="Zero available metres"
-            icon="!"
-            colour="border-slate-300 bg-slate-100 text-slate-800"
-            details={summaryDetails.out.items}
-            
-          />
+          {renderSummaryTile({
+            id: "out",
+            title: "Out of stock",
+            value: String(outItems.length),
+            subtitle: "Zero available metres",
+            icon: "!",
+            colour:
+              "border-rose-500 bg-gradient-to-br from-rose-600 to-rose-800 text-white",
+            details: summaryDetails.out.items,
+          })}
 
-          <SummaryTile
-            id="active"
-            title="Active stock units"
-            value={activeRecords.length.toLocaleString("en-IN")}
-            subtitle="Units with cable remaining"
-            icon="✓"
-            colour="border-sky-200 bg-sky-50 text-sky-950"
-            details={summaryDetails.active.items}
-          />
+          {renderSummaryTile({
+            id: "active",
+            title: "Active stock entries",
+            value: activeRecords.length.toLocaleString("en-IN"),
+            subtitle: "Entries with cable remaining",
+            icon: "✓",
+            colour:
+              "border-cyan-500 bg-gradient-to-br from-cyan-600 to-cyan-800 text-white",
+            details: summaryDetails.active.items,
+          })}
         </div>
       </section>
 
       {/* TOTAL STOCK — MATERIAL HIERARCHY ONLY */}
       <section className="overflow-visible rounded-3xl border border-slate-200 bg-white shadow-sm">
         <div className="p-5 sm:p-6">
-          <p className="text-xs font-semibold uppercase tracking-[.16em] text-indigo-600">
-            Material-wise breakdown
-          </p>
-
-          <h2 className="mt-1 text-xl font-bold text-slate-900">
-            Total Stock
-          </h2>
-
-          <p className="mt-1 text-sm text-slate-500">
-            Open a material, then a cable category to see every core and size.
-          </p>
-
           {/* SEARCH */}
-          <div className="relative mt-5">
+          <div className="relative">
             <svg
               className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400"
               viewBox="0 0 24 24"
@@ -575,7 +778,7 @@ export default function StockViews({
               type="search"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Search material, category, core, size, supplier, warehouse or unit code..."
+              placeholder="Search material, category, core, size, supplier, warehouse, invoice or reference..."
               className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50 pl-12 pr-16 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-50"
             />
 
@@ -615,7 +818,7 @@ export default function StockViews({
             </button>
           </div>
         ) : (
-          <div className="space-y-3 border-t border-slate-100 p-4 sm:p-5">
+          <div className="space-y-3 border-t border-slate-200 p-4 sm:p-5">
             {materials.map((material) => {
               const materialOpen =
                 expandedMaterials.includes(material.name) || Boolean(search);
@@ -627,7 +830,7 @@ export default function StockViews({
               return (
                 <div
                   key={material.name}
-                  className="overflow-hidden rounded-2xl border border-slate-200"
+                  className="overflow-hidden rounded-2xl border border-slate-400"
                 >
                   {/* MATERIAL */}
                   <button
@@ -636,11 +839,11 @@ export default function StockViews({
                       toggle(
                         material.name,
                         expandedMaterials,
-                        setExpandedMaterials
+                        setExpandedMaterials,
                       )
                     }
                     aria-expanded={materialOpen}
-                    className="flex w-full flex-col gap-3 bg-gradient-to-r from-slate-50 to-white p-4 text-left transition hover:from-indigo-50 sm:flex-row sm:items-center sm:justify-between sm:p-5"
+                    className="flex w-full flex-col gap-3 bg-gradient-to-r from-slate-50 to-white p-4 text-left transition hover:from-indigo-300 dark:bg-none dark:bg-slate-800 dark:hover:bg-slate-700 sm:flex-row sm:items-center sm:justify-between sm:p-5"
                   >
                     <div className="flex min-w-0 items-center gap-3">
                       <span
@@ -662,7 +865,7 @@ export default function StockViews({
                         <p className="mt-0.5 text-xs text-slate-500">
                           {categories.length} categories ·{" "}
                           {material.variations.length} size varieties ·{" "}
-                          {material.units} active units
+                          {material.units} active entries
                         </p>
                       </div>
                     </div>
@@ -671,9 +874,6 @@ export default function StockViews({
                       <div className="text-right">
                         <p className="text-xl font-bold tabular-nums text-slate-900">
                           {fmt(material.total)}
-                        </p>
-                        <p className="text-[11px] text-slate-500">
-                          Available metres
                         </p>
                       </div>
 
@@ -696,12 +896,12 @@ export default function StockViews({
                           Boolean(search);
 
                         const varieties = material.variations.filter(
-                          (item) => item.category === category
+                          (item) => item.category === category,
                         );
 
                         const categoryTotal = varieties.reduce(
                           (sum, item) => sum + item.total,
-                          0
+                          0,
                         );
 
                         return (
@@ -716,7 +916,7 @@ export default function StockViews({
                                 toggle(
                                   categoryKey,
                                   expandedCategories,
-                                  setExpandedCategories
+                                  setExpandedCategories,
                                 )
                               }
                               aria-expanded={categoryOpen}
@@ -727,7 +927,7 @@ export default function StockViews({
                                   {category}
                                 </p>
                                 <p className="mt-0.5 text-xs text-slate-500">
-                                  {varieties.length} core / size varieties
+                                  {varieties.length} Size Varieties
                                 </p>
                               </div>
 
@@ -747,7 +947,7 @@ export default function StockViews({
 
                             {/* SIZE TILES */}
                             {categoryOpen && (
-                              <div className="grid grid-cols-1 gap-3 border-t border-slate-100 bg-slate-50/70 p-3 sm:grid-cols-2 xl:grid-cols-3">
+                              <div className="grid grid-cols-1 gap-1 border-t  border-slate-100 bg-slate-50/70 p-3 sm:grid-cols-2 xl:grid-cols-3">
                                 {varieties.map((item) => {
                                   const status = stockStatus(item.total);
                                   const style = statusClasses(status);
@@ -755,33 +955,37 @@ export default function StockViews({
                                   return (
                                     <div
                                       key={`${item.core}-${item.size}`}
-                                      className={`rounded-xl border p-4 transition hover:-translate-y-0.5 hover:shadow-md ${style.tile}`}
+                                      className={`relative   rounded-2xl border p-2 transition  hover:-translate-y-0.5 hover:shadow-md `}
                                     >
-                                      <div className="flex items-start justify-between gap-2">
+                                      <div className="flex items-start  justify-between gap-2">
                                         <div>
                                           <p className="text-sm font-bold text-slate-900">
-                                            {item.core
-                                              ? `${item.core} · `
-                                              : ""}
-                                            {item.size} mm
+                                            {item.core ? `${item.core} · ` : ""}
+                                            {item.size}
                                           </p>
                                           <p className="mt-1 text-[11px] text-slate-500">
-                                            {item.units} active units
+                                            {item.defaultSaleRate === null
+                                              ? "Rate not set"
+                                              : `₹${item.defaultSaleRate.toFixed(2)} / m`}
                                           </p>
                                         </div>
 
-                                        <span
-                                          className={`rounded-full px-2 py-1 text-[10px] font-semibold ${style.badge}`}
-                                        >
-                                          {statusLabel(status)}
-                                        </span>
+                                        <div className="flex shrink-0 flex-col items-end gap-1">
+                                          <span
+                                            className={`rounded-full px-2 py-1 text-[10px] font-semibold ${style.badge}`}
+                                          >
+                                            {statusLabel(status)}
+                                          </span>
+                                        </div>
                                       </div>
 
-                                      <p
-                                        className={`mt-4 text-2xl font-extrabold tabular-nums ${style.value}`}
-                                      >
-                                        {fmt(item.total)}
-                                      </p>
+                                      <div className="flex items-center justify-between">
+                                        <p
+                                          className={`mt-2 text-2xl font-extrabold tabular-nums ${style.value}`}
+                                        >
+                                          {fmt(item.total)}
+                                        </p>
+                                      </div>
 
                                       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/80">
                                         <div
@@ -798,7 +1002,7 @@ export default function StockViews({
                                             width: `${Math.min(
                                               100,
                                               (item.total / HIGH_STOCK_METERS) *
-                                                100
+                                                100,
                                             )}%`,
                                           }}
                                         />
@@ -820,187 +1024,442 @@ export default function StockViews({
         )}
       </section>
 
-      {/* INVENTORY RECORDS — COLLAPSED BY DEFAULT */}
-      <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
-        <button
-          type="button"
-          onClick={() => setRecordsOpen((value) => !value)}
-          aria-expanded={recordsOpen}
-          className="flex w-full items-center justify-between gap-4 p-5 text-left transition hover:bg-slate-50 sm:p-6"
-        >
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[.16em] text-slate-500">
-              Detailed traceability
-            </p>
-            <h2 className="mt-1 text-lg font-bold text-slate-900">
-              Inventory Records
-            </h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Individual box and loose-stock records, supplier, warehouse
-              and remaining length.
-            </p>
-          </div>
+      </div>
 
-          <div className="flex shrink-0 items-center gap-3">
-            <span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-600">
-              {records.length} records
+      <div
+        id="inventory-records-panel"
+        role="tabpanel"
+        aria-labelledby="inventory-records-tab"
+        hidden={activeSection !== "records"}
+        className="space-y-4 motion-safe:animate-[dashboard-enter_360ms_ease-out_both]"
+      >
+      <section
+        aria-label="Filter inventory records"
+        className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
+      >
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="grid size-9 place-items-center rounded-xl bg-indigo-50 text-indigo-600">
+              <Filter size={17} />
             </span>
-            <span
-              className={`text-xl text-slate-400 transition-transform ${
-                recordsOpen ? "rotate-180" : ""
-              }`}
-            >
-              ⌄
-            </span>
-          </div>
-        </button>
-
-        {recordsOpen && (
-          <div className="border-t border-slate-100">
-            {records.length === 0 ? (
-              <p className="p-8 text-center text-sm text-slate-500">
-                No inventory records yet.
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Filter inventory records
+              </h3>
+              <p className="text-xs text-slate-500">
+                {filteredLedger.length} of {ledger.length} records shown
               </p>
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {records.map((row) => {
-                  const open = expandedRecords.includes(row.id);
-
-                  return (
-                    <div key={row.id}>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          toggle(
-                            row.id,
-                            expandedRecords,
-                            setExpandedRecords
-                          )
-                        }
-                        aria-expanded={open}
-                        className="grid w-full grid-cols-1 gap-2 px-4 py-4 text-left transition hover:bg-slate-50 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_auto_auto] sm:items-center sm:gap-4 sm:px-6"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-slate-900">
-                            {row.unitCode}
-                          </p>
-                          <p className="mt-0.5 truncate text-xs text-slate-500">
-                            {row.materialName} · {row.categoryName} ·{" "}
-                            {row.coreLabel ? `${row.coreLabel} · ` : ""}
-                            {row.sizeMm} mm
-                          </p>
-                        </div>
-
-                        <div className="flex items-center gap-2 text-xs text-slate-500">
-                          <span className="rounded-full bg-slate-100 px-2.5 py-1">
-                            {row.unitType}
-                          </span>
-                          <span>{row.warehouseName}</span>
-                        </div>
-
-                        <div className="text-sm font-bold tabular-nums text-slate-900">
-                          {fmt(row.remainingMeters)}
-                        </div>
-
-                        <span
-                          className={`text-slate-400 transition-transform ${
-                            open ? "rotate-180" : ""
-                          }`}
-                        >
-                          ⌄
-                        </span>
-                      </button>
-
-                      {open && (
-                        <div className="grid gap-3 bg-slate-50 px-4 pb-4 pt-1 text-sm sm:grid-cols-2 sm:px-6 lg:grid-cols-4">
-                          <div>
-                            <p className="text-xs text-slate-500">
-                              Initial length
-                            </p>
-                            <p className="mt-1 font-semibold text-slate-800">
-                              {fmt(row.initialMeters)}
-                            </p>
-                          </div>
-
-                          <div>
-                            <p className="text-xs text-slate-500">
-                              Remaining length
-                            </p>
-                            <p className="mt-1 font-semibold text-slate-800">
-                              {fmt(row.remainingMeters)}
-                            </p>
-                          </div>
-
-                          <div>
-                            <p className="text-xs text-slate-500">
-                              Supplier
-                            </p>
-                            <p className="mt-1 font-semibold text-slate-800">
-                              {row.supplierName || "Not specified"}
-                            </p>
-                          </div>
-
-                          <div>
-                            <p className="text-xs text-slate-500">
-                              Status
-                            </p>
-                            <p
-                              className={`mt-1 font-semibold ${
-                                row.status === "ACTIVE"
-                                  ? "text-emerald-700"
-                                  : "text-slate-500"
-                              }`}
-                            >
-                              {row.status}
-                            </p>
-                          </div>
-
-                          {row.saleDeductions.length > 0 && (
-                            <div className="sm:col-span-2 lg:col-span-4">
-                              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-rose-700">
-                                Sales deducted from this stock
-                              </p>
-                              <div className="space-y-2">
-                                {row.saleDeductions.map((sale) => (
-                                  <div
-                                    key={sale.id}
-                                    className="flex flex-col gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-3 sm:flex-row sm:items-center sm:justify-between"
-                                  >
-                                    <div className="min-w-0">
-                                      <p className="text-sm font-semibold text-rose-800">
-                                        − {fmt(sale.quantityMeters)} sold
-                                      </p>
-                                      <p className="mt-0.5 text-xs text-rose-700">
-                                        {sale.customerName} · {new Date(sale.createdAt).toLocaleString("en-IN")}
-                                      </p>
-                                    </div>
-                                    {sale.saleId ? (
-                                      <Link
-                                        href={`/admin/sales/${sale.saleId}`}
-                                        className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-rose-700 underline decoration-rose-300 underline-offset-4 hover:text-rose-900"
-                                      >
-                                        Bill {sale.invoiceNumber}
-                                      </Link>
-                                    ) : (
-                                      <span className="inline-flex shrink-0 items-center text-sm font-semibold text-rose-700">
-                                        Bill {sale.invoiceNumber}
-                                      </span>
-                                    )}
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+            </div>
           </div>
+          {(recordSearchQuery ||
+            recordMaterialFilter ||
+            recordCategoryFilter ||
+            recordMovementFilter ||
+            recordWarehouseFilter) && (
+            <button
+              type="button"
+              onClick={() => {
+                setRecordSearchQuery("");
+                setRecordMaterialFilter("");
+                setRecordCategoryFilter("");
+                setRecordMovementFilter("");
+                setRecordWarehouseFilter("");
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+            >
+              <X size={14} />
+              Clear filters
+            </button>
+          )}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <label className="space-y-1.5 text-xs font-semibold text-slate-600 xl:col-span-1">
+            Search records
+            <input
+              type="search"
+              value={recordSearchQuery}
+              onChange={(event) => setRecordSearchQuery(event.target.value)}
+              placeholder="Unit, invoice, reference..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-50"
+            />
+          </label>
+          <label className="space-y-1.5 text-xs font-semibold text-slate-600">
+            Material
+            <select
+              value={recordMaterialFilter}
+              onChange={(event) => {
+                setRecordMaterialFilter(event.target.value);
+                setRecordCategoryFilter("");
+              }}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-50"
+            >
+              <option value="">All materials</option>
+              {recordMaterials.map((material) => (
+                <option key={material} value={material}>
+                  {material}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1.5 text-xs font-semibold text-slate-600">
+            Category
+            <select
+              value={recordCategoryFilter}
+              onChange={(event) => setRecordCategoryFilter(event.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-50"
+            >
+              <option value="">All categories</option>
+              {recordCategories.map((category) => (
+                <option key={category} value={category}>
+                  {category}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1.5 text-xs font-semibold text-slate-600">
+            Entry type
+            <select
+              value={recordMovementFilter}
+              onChange={(event) => setRecordMovementFilter(event.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-50"
+            >
+              <option value="">All entry types</option>
+              {recordMovementTypes.map((type) => (
+                <option key={type} value={type}>
+                  {movementPresentation(type).label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1.5 text-xs font-semibold text-slate-600">
+            Warehouse
+            <select
+              value={recordWarehouseFilter}
+              onChange={(event) => setRecordWarehouseFilter(event.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-50"
+            >
+              <option value="">All warehouses</option>
+              {recordWarehouses.map((warehouse) => (
+                <option key={warehouse} value={warehouse}>
+                  {warehouse}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </section>
+      <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+        {filteredLedger.length === 0 ? (
+          <div className="p-10 text-center">
+            <Package className="mx-auto size-8 text-slate-300" />
+            <p className="mt-3 font-semibold text-slate-800">
+              {ledger.length > 0
+                ? "No inventory entries match these filters"
+                : "No inventory entries yet"}
+            </p>
+            <p className="mt-1 text-sm text-slate-500">
+              {ledger.length > 0
+                ? "Adjust or clear the selected filters to see more entries."
+                : "Stock additions and sales will appear here as they are recorded."}
+            </p>
+          </div>
+        ) : (
+          <>
+            <p className="px-5 pt-4 text-xs text-slate-500 sm:px-6">
+              Swipe horizontally to view all columns on smaller screens.
+            </p>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[980px] border-collapse text-left">
+                <thead>
+                  <tr className="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    <th scope="col" className="px-5 py-3">Cable</th>
+                    <th scope="col" className="px-4 py-3">Entry type</th>
+                    <th scope="col" className="px-4 py-3">Quantity</th>
+                    <th scope="col" className="px-4 py-3">Available now</th>
+                    <th scope="col" className="px-4 py-3">Warehouse / date</th>
+                    <th scope="col" className="px-4 py-3">Reference</th>
+                    <th scope="col" className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredLedger.map((entry, index) => {
+                    const presentation = movementPresentation(entry.movementType);
+                    const incoming = presentation.direction === "in";
+                    const outgoing = presentation.direction === "out";
+                    const tone = incoming
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                      : outgoing
+                        ? "border-rose-200 bg-rose-50 text-rose-800"
+                        : "border-slate-200 bg-slate-100 text-slate-700";
+                    const MovementIcon = incoming ? ArrowUpRight : ArrowDownLeft;
+                    const quantityTone = incoming
+                      ? "text-emerald-700"
+                      : outgoing
+                        ? "text-rose-700"
+                        : "text-slate-700";
+
+                    return (
+                      <tr
+                        key={entry.id}
+                        style={{ animationDelay: `${Math.min(index * 35, 350)}ms` }}
+                        className="group border-t border-slate-100 transition duration-200 hover:bg-indigo-50/40 motion-safe:animate-[dashboard-enter_460ms_ease-out_both]"
+                      >
+                        <td className="px-5 py-3.5">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <span className="relative grid size-12 shrink-0 place-items-center overflow-hidden rounded-xl border border-slate-200 bg-gradient-to-br from-slate-50 to-indigo-50 text-indigo-500 shadow-sm">
+                              {entry.imageUrl ? (
+                                <Image
+                                  src={entry.imageUrl}
+                                  alt={`${entry.categoryName} cable`}
+                                  fill
+                                  unoptimized
+                                  sizes="48px"
+                                  className="object-cover transition duration-300 group-hover:scale-110"
+                                />
+                              ) : (
+                                <Package size={19} />
+                              )}
+                            </span>
+                            <span className="min-w-0">
+                              <span className="block truncate text-sm font-bold text-slate-900">
+                                {entry.materialName} · {entry.categoryName}
+                              </span>
+                              <span className="mt-0.5 block truncate text-xs text-slate-500">
+                                {entry.coreLabel ? `${entry.coreLabel} · ` : ""}
+                                {entry.sizeMm} mm
+                              </span>
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <span className={`inline-flex items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-bold shadow-sm transition duration-200 group-hover:scale-[1.03] ${tone}`}>
+                            <span className="relative grid size-4 place-items-center">
+                              <span className="absolute size-3 rounded-full bg-current opacity-20 motion-safe:animate-ping" />
+                              <MovementIcon size={14} />
+                            </span>
+                            {presentation.label}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <span className={`block whitespace-nowrap text-sm font-bold tabular-nums ${quantityTone}`}>
+                            {incoming ? "+" : outgoing ? "−" : ""}
+                            {fmt(entry.quantityMeters)}
+                          </span>
+                          {incoming && entry.unitType === "BOX" && entry.quantityPieces > 0 && (
+                            <span className="mt-0.5 block text-[11px] text-slate-500">
+                              {entry.quantityPieces.toLocaleString("en-IN")} boxes
+                            </span>
+                          )}
+                          {incoming && entry.unitType !== "BOX" && (
+                            <span className="mt-0.5 block text-[11px] text-slate-500">
+                              Loose metres
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <span className="whitespace-nowrap text-sm font-bold tabular-nums text-slate-900">
+                            {fmt(entry.currentStockMeters)}
+                          </span>
+                          <span className="mt-0.5 block text-[10px] text-slate-500">
+                            current cable-size balance
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <span className="block max-w-36 truncate text-xs font-semibold text-slate-700">
+                            {entry.warehouseName}
+                          </span>
+                          <span className="mt-1 inline-flex items-center gap-1 whitespace-nowrap text-[10px] text-slate-500">
+                            <Clock3 size={11} />
+                            {formatDate(entry.createdAt)}
+                          </span>
+                          {entry.supplierName && incoming && (
+                            <span className="mt-0.5 block max-w-36 truncate text-[10px] text-slate-500">
+                              {entry.supplierName}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          {entry.saleId ? (
+                            <Link
+                              href={`/admin/sales/${entry.saleId}`}
+                              className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-indigo-700 underline decoration-indigo-200 underline-offset-2 transition hover:text-indigo-900"
+                            >
+                              Invoice {entry.invoiceNumber ?? entry.referenceNumber ?? "details"}
+                            </Link>
+                          ) : (
+                            <span className="block max-w-32 truncate font-mono text-[11px] text-slate-500">
+                              {entry.referenceNumber ?? entry.unitCode}
+                            </span>
+                          )}
+                          {entry.notes && (
+                            <span className="mt-1 block max-w-40 truncate text-[10px] text-slate-400" title={entry.notes}>
+                              {entry.notes}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 text-right">
+                          {entry.canManageEntry ? (
+                            <span className="inline-flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                aria-label={`Edit ${entry.categoryName} stock entry`}
+                                onClick={() => setEditingEntry(entry)}
+                                className="rounded-lg p-2 text-slate-500 transition hover:bg-indigo-100 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                              >
+                                <Pencil size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Delete ${entry.categoryName} stock entry`}
+                                onClick={() => setDeletingEntry(entry)}
+                                className="rounded-lg p-2 text-slate-500 transition hover:bg-rose-100 hover:text-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </span>
+                          ) : (
+                            <span className="text-xs text-slate-500">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
+      </div>
+
+      <div
+        id="inventory-scrap-panel"
+        role="tabpanel"
+        aria-labelledby="inventory-scrap-tab"
+        hidden={activeSection !== "scrap"}
+        className="motion-safe:animate-[dashboard-enter_360ms_ease-out_both]"
+      >
+        {scrapContent}
+      </div>
+
+      {editingEntry && (
+        <div className="fixed inset-0 z-[100] grid place-items-center overflow-y-auto bg-slate-950/50 p-4 backdrop-blur-sm" role="presentation">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-inventory-entry-title"
+            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-6"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-indigo-600">Edit stock entry</p>
+                <h2 id="edit-inventory-entry-title" className="mt-1 text-lg font-bold text-slate-900">
+                  {editingEntry.materialName} · {editingEntry.categoryName}
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  {editingEntry.coreLabel ? `${editingEntry.coreLabel} · ` : ""}
+                  {editingEntry.sizeMm} mm
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close edit dialog"
+                onClick={() => setEditingEntry(null)}
+                className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <DashboardActionForm action={updateInventoryEntry} className="mt-5 space-y-4">
+              <input type="hidden" name="inventoryUnitId" value={editingEntry.inventoryUnitId} />
+              <input type="hidden" name="quantityMode" value={editingEntry.unitType === "BOX" ? "boxes" : "loose"} />
+              <label className="block text-sm font-semibold text-slate-700">
+                {editingEntry.unitType === "BOX" ? "Number of boxes" : "Loose metres"}
+                <input
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm font-normal text-slate-900 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
+                  name={editingEntry.unitType === "BOX" ? "boxCount" : "looseMeters"}
+                  type="number"
+                  min={editingEntry.unitType === "BOX" ? "1" : "0.001"}
+                  max={editingEntry.unitType === "BOX" ? MAX_BOXES_PER_ENTRY : undefined}
+                  step={editingEntry.unitType === "BOX" ? "1" : "0.001"}
+                  defaultValue={editingEntry.unitType === "BOX" ? editingEntry.quantityPieces : editingEntry.quantityMeters}
+                  required
+                  onChange={(event) => {
+                    const confirmation = event.currentTarget.form?.querySelector<HTMLInputElement>(
+                      'input[name="confirmBoxBatch"]',
+                    );
+                    if (confirmation) confirmation.checked = false;
+                  }}
+                />
+              </label>
+              {editingEntry.unitType === "BOX" && (
+                <label className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
+                  <input type="checkbox" name="confirmBoxBatch" value="yes" required className="mt-1 size-4 shrink-0 accent-amber-600" />
+                  Confirm the box count and total metres for this single entry (1 box = 90 metres).
+                </label>
+              )}
+              <label className="block text-sm font-semibold text-slate-700">
+                Entry notes
+                <textarea
+                  name="notes"
+                  maxLength={1000}
+                  rows={3}
+                  defaultValue={editingEntry.notes ?? ""}
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm font-normal text-slate-900 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
+                />
+              </label>
+              <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+                <button type="button" onClick={() => setEditingEntry(null)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50">
+                  Cancel
+                </button>
+                <button type="submit" className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-indigo-700">
+                  Save changes
+                </button>
+              </div>
+            </DashboardActionForm>
+          </section>
+        </div>
+      )}
+
+      {deletingEntry && (
+        <div className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/50 p-4 backdrop-blur-sm" role="presentation">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-inventory-entry-title"
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-6"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-rose-600">Delete stock entry</p>
+                <h2 id="delete-inventory-entry-title" className="mt-1 text-lg font-bold text-slate-900">
+                  {deletingEntry.materialName} · {deletingEntry.categoryName}
+                </h2>
+                <p className="mt-2 text-sm leading-6 text-slate-600">
+                  This removes the added stock entry and its original movement. Entries with sales history cannot be deleted.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close delete dialog"
+                onClick={() => setDeletingEntry(null)}
+                className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <DashboardActionForm action={deleteInventoryEntry} className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-4">
+              <input type="hidden" name="inventoryUnitId" value={deletingEntry.inventoryUnitId} />
+              <button type="button" onClick={() => setDeletingEntry(null)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50">
+                Cancel
+              </button>
+              <button type="submit" className="rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-rose-700">
+                Delete entry
+              </button>
+            </DashboardActionForm>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

@@ -20,6 +20,20 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Initial owner account
+
+Public account registration is disabled. To provision the first Owner on a fresh
+database, set `INITIAL_OWNER_NAME`, `INITIAL_OWNER_EMAIL`, and
+`INITIAL_OWNER_PASSWORD` in the local environment, then run:
+
+```bash
+npm run bootstrap:owner
+```
+
+The command refuses to run once any user exists and never writes credentials
+into the source tree. After the Owner signs in, create staff accounts and grant
+their database-backed permissions from **User Management**.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

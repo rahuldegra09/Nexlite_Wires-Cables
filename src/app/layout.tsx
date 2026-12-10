@@ -5,7 +5,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: {
     default: "Nexlite | Wires & Cables",
-    template: "%s | Nexalite Wires & Cables",
+    template: "%s | Nexlite | Wires & Cables",
   },
   description:
     "Explore electrical wires, power cables, flexible cables and industrial cable solutions.",

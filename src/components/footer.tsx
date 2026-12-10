@@ -1,68 +1,120 @@
-
-import Link from "next/link";
 import Image from "next/image";
-import {ArrowUpRight } from "lucide-react";
-import nexlogo from "@/assets/nex logo.png";
+import Link from "next/link";
+import { ArrowUpRight, Cable } from "lucide-react";
+import { cacheLife } from "next/cache";
 
-export default function Footer() {
+const exploreLinks = [
+  { label: "Home", href: "/" },
+  { label: "Product catalogue", href: "/products" },
+];
+
+const companyLinks = [
+  { label: "About Nexlite", href: "/about" },
+  { label: "Contact", href: "/contact" },
+  { label: "Team sign in", href: "/admin/login" },
+];
+
+async function getCurrentYear() {
+  "use cache";
+  cacheLife("max");
+  return new Date().getFullYear();
+}
+
+function FooterLink({
+  href,
+  label,
+}: {
+  href: string;
+  label: string;
+}) {
   return (
-    <footer className="bg-[#091827] pb-5 pt-[65px] text-white">
-      <div className="mx-auto grid w-[calc(100%-40px)] max-w-[1160px] grid-cols-[1.5fr_1fr_1fr_1fr] gap-[35px] pb-[50px] max-[850px]:grid-cols-2 max-[650px]:w-[calc(100%-30px)] max-[650px]:gap-x-5 max-[650px]:gap-y-[30px]">
-        <div>
-          <Link href="/" className="flex items-center gap-[10px] text-white">
-            <div className="grid  place-items-center ">
+    <Link
+      className="group inline-flex w-fit items-center gap-2 py-0.5 text-xs text-slate-300 transition duration-200 hover:translate-x-1 hover:text-white focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-copper-light"
+      href={href}
+    >
+      <span className="size-1 rounded-full bg-copper/70 transition-colors group-hover:bg-copper-light" />
+      {label}
+      <ArrowUpRight
+        aria-hidden="true"
+        size={12}
+        className="opacity-0 transition-opacity group-hover:opacity-70"
+      />
+    </Link>
+  );
+}
+
+export default async function Footer() {
+  const currentYear = await getCurrentYear();
+  return (
+    <footer className="relative isolate overflow-hidden bg-deep-teal text-white">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_88%_12%,rgba(227,72,50,0.16),transparent_34%),radial-gradient(ellipse_at_8%_100%,rgba(249,115,22,0.09),transparent_36%)]"
+      />
+      <div className="relative h-px bg-gradient-to-r from-transparent via-copper-light/80 to-transparent" />
+
+      <div className="relative mx-auto w-full max-w-6xl px-5 sm:px-7 lg:px-8">
+        <div className="grid gap-x-8 gap-y-6 border-b border-white/10 py-7 sm:grid-cols-2 sm:gap-x-10 sm:gap-y-7 md:grid-cols-[minmax(0,1.3fr)_minmax(140px,0.7fr)_minmax(140px,0.7fr)] md:py-8">
+          <div className="sm:col-span-2 md:col-span-1">
+            <Link
+              href="/"
+              aria-label="Nexlite Wires & Cables home"
+              className="inline-flex rounded-xl outline-none transition hover:opacity-85 focus-visible:ring-2 focus-visible:ring-copper-light"
+            >
               <Image
-              src={nexlogo}
-              alt="NEXLITE Wires & Cables"
-              priority
-              className="h-auto w-24 sm:w-28 md:w-32 lg:w-30 xl:w-42 object-contain"
-            />
+                src="/nexlite-logo.png"
+                alt="Nexlite Wires & Cables"
+                width={1513}
+                height={911}
+                className="h-auto w-32 object-contain sm:w-36"
+              />
+            </Link>
+            <p className="mt-3 max-w-sm text-xs leading-5 text-slate-300">
+              Electrical wire and cable options for homes, projects, and
+              industrial applications.
+            </p>
+          </div>
+
+          <nav aria-label="Explore products">
+            <h2 className="text-[10px] font-bold uppercase tracking-[0.2em] text-copper-light">
+              Explore
+            </h2>
+            <div className="mt-3 grid gap-1">
+              {exploreLinks.map((item) => (
+                <FooterLink
+                  href={item.href}
+                  key={item.label}
+                  label={item.label}
+                />
+              ))}
             </div>
-            <span>
-              <strong className="block text-[19px] tracking-[1px]">Nexlite</strong>
-              <small className="mt-0.5 block text-[9px] tracking-[2px] text-muted">WIRES & CABLES</small>
-            </span>
-          </Link>
+          </nav>
 
-          <p className="my-3 max-w-[250px] text-xs leading-[1.8] text-[#a8b6c5]">
-            Electrical cable solutions for residential,
-            commercial and industrial applications.
-          </p>
+          <nav aria-label="Company links">
+            <h2 className="text-[10px] font-bold uppercase tracking-[0.2em] text-copper-light">
+              Company
+            </h2>
+            <div className="mt-3 grid gap-1">
+              {companyLinks.map((item) => (
+                <FooterLink
+                  href={item.href}
+                  key={item.href}
+                  label={item.label}
+                />
+              ))}
+            </div>
+          </nav>
         </div>
 
-        <div>
-          <h4 className="mb-5 text-[13px] font-bold">Quick Links</h4>
-          <Link className="my-3 flex items-center gap-1.5 text-xs text-[#a8b6c5] hover:text-orange" href="/">Home</Link>
-          <Link className="my-3 flex items-center gap-1.5 text-xs text-[#a8b6c5] hover:text-orange" href="/products">Products</Link>
-          <Link className="my-3 flex items-center gap-1.5 text-xs text-[#a8b6c5] hover:text-orange" href="/about">About Us</Link>
-          <Link className="my-3 flex items-center gap-1.5 text-xs text-[#a8b6c5] hover:text-orange" href="/contact">Contact</Link>
+        <div className="flex flex-col gap-2 py-3 text-[10px] text-slate-400 sm:flex-row sm:items-center sm:justify-between">
+          <span>
+            © {currentYear} Nexlite Wires &amp; Cables. All rights reserved.
+          </span>
+          <span className="inline-flex items-center gap-2 font-medium tracking-[0.13em] text-slate-500">
+            <Cable size={13} className="text-copper-light" />
+            WIRES · CABLES · CONNECTIONS
+          </span>
         </div>
-
-        <div>
-          <h4 className="mb-5 text-[13px] font-bold">Explore</h4>
-          <Link className="my-3 flex items-center gap-1.5 text-xs text-[#a8b6c5] hover:text-orange" href="/products">Cable Catalogue</Link>
-          <Link className="my-3 flex items-center gap-1.5 text-xs text-[#a8b6c5] hover:text-orange" href="/products?category=house-wires">
-            House Wires
-          </Link>
-          <Link className="my-3 flex items-center gap-1.5 text-xs text-[#a8b6c5] hover:text-orange" href="/products?category=power-cables">
-            Power Cables
-          </Link>
-        </div>
-
-        <div>
-          <h4 className="mb-5 text-[13px] font-bold">Get in Touch</h4>
-          <p className="my-3 max-w-[250px] text-xs leading-[1.8] text-[#a8b6c5]">Have a product requirement?</p>
-          <Link href="/contact" className="my-3 flex items-center gap-1.5 text-xs text-[#ff9b64] hover:text-orange">
-            Send an Enquiry <ArrowUpRight size={16} />
-          </Link>
-        </div>
-      </div>
-
-      <div className="mx-auto flex w-[calc(100%-40px)] max-w-[1160px] justify-between gap-[15px] border-t border-[#243648] pt-5 text-[10px] text-[#8fa0b2] max-[650px]:w-[calc(100%-30px)] max-[650px]:flex-col">
-        <span>
-          © 2026 Nexlite Wires & Cables. All rights reserved.
-        </span>
-        <span>Designed for better connections.</span>
       </div>
     </footer>
   );

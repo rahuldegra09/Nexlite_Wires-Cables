@@ -1,0 +1,8 @@
+ALTER TABLE "WireMaterial"
+ADD COLUMN "isWebsiteVisible" BOOLEAN NOT NULL DEFAULT true;
+
+ALTER TABLE "WireCategory"
+ADD COLUMN "isWebsiteVisible" BOOLEAN NOT NULL DEFAULT true;
+
+ALTER TABLE "WireSize"
+ADD COLUMN "isWebsiteVisible" BOOLEAN NOT NULL DEFAULT true;

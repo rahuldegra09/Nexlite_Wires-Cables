@@ -1,42 +1,48 @@
 
-import { Suspense, type ReactNode } from "react";
-import { headers } from "next/headers";
-import { redirect } from "next/navigation";
+import type { ReactNode } from "react";
+import { Suspense } from "react";
 
-import { auth } from "@/lib/auth";
+import { getAdminNotifications } from "@/lib/admin-notifications";
+import { getCurrentUser, getUserPermissions } from "@/lib/permissions";
 import AdminShell from "@/components/admin/layout/admin-shell";
 
-async function ProtectedAdminContent({
+export const instant = false;
+
+async function AuthenticatedAdminLayout({
   children,
 }: {
   children: ReactNode;
 }) {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-
-  if (!session) {
-    redirect("/admin/login");
-  }
-
-  if (session.user.disabled) {
-    redirect("/admin/login?error=account-disabled");
-  }
-
-  const allowedRoles = ["OWNER", "ADMIN", "STAFF"];
-  const userRole = session.user.role;
-
-  if (!userRole || !allowedRoles.includes(userRole)) {
-    redirect("/admin/login");
-  }
+  const user = await getCurrentUser();
+  const permissions = await getUserPermissions(user.id, user.role);
+  const notifications = await getAdminNotifications(permissions);
 
   return (
     <AdminShell
-      userName={session.user.name || "Administrator"}
-      userRole={userRole}
+      userName={user.name || "Administrator"}
+      userRole={user.role}
+      permissions={permissions}
+      notifications={notifications}
     >
       {children}
     </AdminShell>
+  );
+}
+
+function ProtectedAdminFallback() {
+  return (
+    <div aria-busy="true" aria-label="Loading secure workspace" className="min-h-screen bg-slate-50">
+      <div className="h-16 animate-pulse border-b border-slate-200 bg-white" />
+      <main className="mx-auto w-full max-w-[1600px] space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+        <div className="h-8 w-64 animate-pulse rounded-lg bg-slate-200" />
+        <div className="h-32 animate-pulse rounded-2xl bg-white shadow-sm" />
+        <div className="grid gap-5 md:grid-cols-3">
+          <div className="h-36 animate-pulse rounded-2xl bg-white shadow-sm" />
+          <div className="h-36 animate-pulse rounded-2xl bg-white shadow-sm" />
+          <div className="h-36 animate-pulse rounded-2xl bg-white shadow-sm" />
+        </div>
+      </main>
+    </div>
   );
 }
 
@@ -46,16 +52,8 @@ export default function ProtectedAdminLayout({
   children: ReactNode;
 }) {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen bg-[#f0f1f7] flex items-center justify-center">
-          <p className="text-sm text-slate-500">
-            Verifying warehouse access...
-          </p>
-        </div>
-      }
-    >
-      <ProtectedAdminContent>{children}</ProtectedAdminContent>
+    <Suspense fallback={<ProtectedAdminFallback />}>
+      <AuthenticatedAdminLayout>{children}</AuthenticatedAdminLayout>
     </Suspense>
   );
 }

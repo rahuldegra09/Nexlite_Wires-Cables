@@ -2,14 +2,11 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { defaultInvoiceDeclaration } from "@/lib/invoice-copy";
+import PermissionGate from "@/components/admin/permission-gate";
 import PrintInvoiceButton from "@/app/admin/(protected)/sales/[id]/print-invoice-button";
-
-function money(value: number) {
-  return `₹${value.toLocaleString("en-IN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-}
+import InvoiceDocument from "./invoice-document";
+import InvoiceParticularsEditor from "./invoice-particulars-editor";
 
 function InvoiceSkeleton() {
   return (
@@ -21,21 +18,22 @@ function InvoiceSkeleton() {
 }
 
 async function InvoiceContent({ id }: { id: string }) {
-  const sale = await prisma.sale.findUnique({
-    where: { id },
-    include: {
-      customer: true,
-      supplier: true,
-      createdBy: true,
-      items: {
-        include: {
-          wireSize: {
-            include: {
-              configuration: {
-                include: {
-                  category: {
-                    include: {
-                      material: true,
+  const [sale, companyProfile] = await Promise.all([
+    prisma.sale.findUnique({
+      where: { id },
+      include: {
+        customer: true,
+        supplier: true,
+        items: {
+          include: {
+            wireSize: {
+              include: {
+                configuration: {
+                  include: {
+                    category: {
+                      include: {
+                        material: true,
+                      },
                     },
                   },
                 },
@@ -43,18 +41,62 @@ async function InvoiceContent({ id }: { id: string }) {
             },
           },
         },
-      },
-      stockMovements: {
-        include: {
-          inventoryUnit: true,
-          fromWarehouse: true,
+        stockMovements: {
+          include: {
+            inventoryUnit: true,
+            fromWarehouse: true,
+          },
+          orderBy: { createdAt: "asc" },
         },
-        orderBy: { createdAt: "asc" },
       },
-    },
-  });
+    }),
+    prisma.companyProfile.findUnique({ where: { id: "default" } }),
+  ]);
 
   if (!sale) notFound();
+
+  const buyerParty =
+    sale.buyerType === "SUPPLIER" ? sale.supplier : sale.customer;
+  const isWalkIn = sale.buyerType === "WALK_IN";
+  const savedBillToAddress =
+    sale.billToAddress ?? buyerParty?.address ?? null;
+  const savedBillToCity = sale.billToCity ?? buyerParty?.city ?? null;
+  const savedBillToState = sale.billToState ?? buyerParty?.state ?? null;
+  const savedBillToPostalCode =
+    sale.billToPostalCode ?? buyerParty?.postalCode ?? null;
+  const savedBillToGstin = sale.billToGstin ?? buyerParty?.gstin ?? null;
+  const billToAddress = isWalkIn ? null : savedBillToAddress;
+  const billToCity = isWalkIn ? null : savedBillToCity;
+  const billToState = isWalkIn ? null : savedBillToState;
+  const billToPostalCode = isWalkIn ? null : savedBillToPostalCode;
+  const billToGstin = isWalkIn ? null : savedBillToGstin;
+  const shipTo = {
+    name: sale.shipToName ?? sale.customerName,
+    gstin:
+      isWalkIn && sale.shipToGstin === savedBillToGstin
+        ? null
+        : sale.shipToGstin ?? billToGstin,
+    address:
+      isWalkIn && sale.shipToAddress === savedBillToAddress
+        ? null
+        : sale.shipToAddress ?? billToAddress,
+    city:
+      isWalkIn && sale.shipToCity === savedBillToCity
+        ? null
+        : sale.shipToCity ?? billToCity,
+    state:
+      isWalkIn && sale.shipToState === savedBillToState
+        ? null
+        : sale.shipToState ?? billToState,
+    postalCode:
+      isWalkIn && sale.shipToPostalCode === savedBillToPostalCode
+        ? null
+        : sale.shipToPostalCode ?? billToPostalCode,
+  };
+  const paymentTerms = sale.paymentTerms ?? sale.paymentMethod;
+  const destination =
+    sale.destination ??
+    ([shipTo.city, shipTo.state].filter(Boolean).join(", ") || null);
 
   return (
     <div className="space-y-6">
@@ -77,159 +119,114 @@ async function InvoiceContent({ id }: { id: string }) {
         <PrintInvoiceButton />
       </div>
 
-      <article
-        id="invoice-print"
-        className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8 print:border-0 print:p-0 print:shadow-none"
-      >
-        <div className="flex flex-col justify-between gap-5 border-b border-slate-200 pb-6 sm:flex-row">
-          <div>
-            <h2 className="text-2xl font-bold tracking-wide text-slate-900">
-              NEXAN
-            </h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Wires & Cables
-            </p>
-          </div>
+      <InvoiceParticularsEditor
+        saleId={sale.id}
+        initialValues={{
+          deliveryNote: sale.deliveryNote ?? "",
+          paymentTerms: paymentTerms ?? "",
+          referenceNumber: sale.referenceNumber ?? "",
+          referenceDate: sale.referenceDate?.toISOString().slice(0, 10) ?? "",
+          otherReferences: sale.otherReferences ?? "",
+          buyerOrderNumber: sale.buyerOrderNumber ?? "",
+          buyerOrderDate: sale.buyerOrderDate?.toISOString().slice(0, 10) ?? "",
+          dispatchDocNumber: sale.dispatchDocNumber ?? "",
+          deliveryNoteDate:
+            sale.deliveryNoteDate?.toISOString().slice(0, 10) ?? "",
+          dispatchDate: sale.dispatchDate?.toISOString().slice(0, 10) ?? "",
+          dispatchedThrough: sale.dispatchedThrough ?? "",
+          destination: destination ?? "",
+          deliveryTerms: sale.deliveryTerms ?? "",
+        }}
+      />
 
-          <div className="sm:text-right">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Tax Invoice / Sales Invoice
-            </p>
-            <p className="mt-1 text-lg font-bold text-slate-900">
-              {sale.invoiceNumber}
-            </p>
-            <p className="mt-1 text-sm text-slate-500">
-              {new Date(sale.saleDate).toLocaleDateString("en-IN", {
-                day: "2-digit",
-                month: "long",
-                year: "numeric",
-              })}
-            </p>
-          </div>
-        </div>
-
-        <div className="grid gap-6 border-b border-slate-200 py-6 sm:grid-cols-2">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Buyer
-            </p>
-            <p className="mt-2 font-semibold text-slate-900">
-              {sale.customerName}
-            </p>
-            <p className="mt-1 text-sm text-slate-500">
-              {sale.customerPhone || "No phone recorded"}
-            </p>
-            <p className="mt-1 text-sm text-slate-500">
-              Buyer type: {sale.buyerType.replaceAll("_", " ")}
-            </p>
-          </div>
-
-          <div className="sm:text-right">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Invoice information
-            </p>
-            <p className="mt-2 text-sm text-slate-600">
-              Payment status:{" "}
-              <strong className="text-slate-900">
-                {sale.paymentStatus}
-              </strong>
-            </p>
-            <p className="mt-1 text-sm text-slate-600">
-              Payment method: {sale.paymentMethod || "Not specified"}
-            </p>
-            <p className="mt-1 text-sm text-slate-600">
-              Created by: {sale.createdBy?.name || "Admin"}
-            </p>
-          </div>
-        </div>
-
-        <div className="overflow-x-auto py-6">
-          <table className="w-full min-w-[650px] text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-              <tr>
-                <th className="px-3 py-3">#</th>
-                <th className="px-3 py-3">Wire details</th>
-                <th className="px-3 py-3 text-right">Quantity</th>
-                <th className="px-3 py-3 text-right">Rate / metre</th>
-                <th className="px-3 py-3 text-right">Amount</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {sale.items.map((item, index) => {
-                const category = item.wireSize.configuration.category;
-                const material = category.material;
-                const core = item.wireSize.configuration.coreLabel;
-
-                return (
-                  <tr key={item.id} className="border-b border-slate-100">
-                    <td className="px-3 py-4">{index + 1}</td>
-                    <td className="px-3 py-4">
-                      <p className="font-medium text-slate-900">
-                        {material.name} · {category.name}
-                      </p>
-                      <p className="mt-1 text-xs text-slate-500">
-                        {core ? `${core} · ` : ""}
-                        {item.wireSize.sizeMm.toString()} mm
-                      </p>
-                    </td>
-                    <td className="px-3 py-4 text-right">
-                      {Number(item.quantityMeters).toLocaleString("en-IN", {
-                        maximumFractionDigits: 3,
-                      })}{" "}
-                      m
-                    </td>
-                    <td className="px-3 py-4 text-right">
-                      {money(Number(item.unitPrice))}
-                    </td>
-                    <td className="px-3 py-4 text-right font-medium">
-                      {money(Number(item.lineTotal))}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="ml-auto max-w-sm space-y-3 border-t border-slate-200 pt-5">
-          <div className="flex justify-between text-sm text-slate-500">
-            <span>Subtotal</span>
-            <span>{money(Number(sale.subtotal))}</span>
-          </div>
-          <div className="flex justify-between text-sm text-slate-500">
-            <span>Discount</span>
-            <span>− {money(Number(sale.discount))}</span>
-          </div>
-          <div className="flex justify-between border-t border-slate-200 pt-3 text-lg font-bold text-slate-900">
-            <span>Total</span>
-            <span>{money(Number(sale.totalAmount))}</span>
-          </div>
-          <div className="flex justify-between text-sm text-slate-600">
-            <span>Amount received</span>
-            <span>{money(Number(sale.amountPaid))}</span>
-          </div>
-          <div className="flex justify-between text-sm font-semibold text-rose-600">
-            <span>Balance due</span>
-            <span>{money(Number(sale.balanceDue))}</span>
-          </div>
-        </div>
-
-        {sale.notes && (
-          <div className="mt-8 border-t border-slate-200 pt-5">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Notes
-            </p>
-            <p className="mt-2 whitespace-pre-wrap text-sm text-slate-600">
-              {sale.notes}
-            </p>
-          </div>
-        )}
-
-        <div className="mt-10 border-t border-slate-200 pt-5 text-center text-xs text-slate-400">
-          Thank you for your business.
-        </div>
-      </article>
+      <InvoiceDocument
+        invoice={{
+          invoiceNumber: sale.invoiceNumber,
+          saleDate: sale.saleDate.toISOString(),
+          buyerType: sale.buyerType,
+          billTo: {
+            name: sale.customerName,
+            gstin: billToGstin,
+            address: billToAddress,
+            city: billToCity,
+            state: billToState,
+            postalCode: billToPostalCode,
+            phone: sale.customerPhone ?? buyerParty?.phone ?? null,
+            email: buyerParty?.email ?? null,
+          },
+          shipTo: {
+            ...shipTo,
+            phone: null,
+            email: null,
+          },
+          company: {
+            companyName:
+              sale.sellerCompanyName ?? companyProfile?.companyName ?? null,
+            legalName: sale.sellerLegalName ?? companyProfile?.legalName ?? null,
+            gstin: sale.sellerGstin ?? companyProfile?.gstin ?? null,
+            phone: sale.sellerPhone ?? companyProfile?.phone ?? null,
+            email: sale.sellerEmail ?? companyProfile?.email ?? null,
+            address: sale.sellerAddress ?? companyProfile?.address ?? null,
+            city: sale.sellerCity ?? companyProfile?.city ?? null,
+            state: sale.sellerState ?? companyProfile?.state ?? null,
+            postalCode:
+              sale.sellerPostalCode ?? companyProfile?.postalCode ?? null,
+            declaration:
+              sale.sellerDeclaration?.trim() ||
+              companyProfile?.declaration?.trim() ||
+              defaultInvoiceDeclaration,
+          },
+          deliveryNote: sale.deliveryNote,
+          paymentTerms,
+          referenceNumber: sale.referenceNumber,
+          referenceDate: sale.referenceDate?.toISOString() ?? null,
+          otherReferences: sale.otherReferences,
+          buyerOrderNumber: sale.buyerOrderNumber,
+          buyerOrderDate: sale.buyerOrderDate?.toISOString() ?? null,
+          dispatchDocNumber: sale.dispatchDocNumber,
+          deliveryNoteDate: sale.deliveryNoteDate?.toISOString() ?? null,
+          dispatchDate: sale.dispatchDate?.toISOString() ?? null,
+          dispatchedThrough: sale.dispatchedThrough,
+          destination,
+          deliveryTerms: sale.deliveryTerms,
+          paymentMethod: sale.paymentMethod,
+          paymentStatus: sale.paymentStatus,
+          items: sale.items.map((item) => {
+            const category = item.wireSize.configuration.category;
+            const core = item.wireSize.configuration.coreLabel;
+            return {
+              id: item.id,
+              description: [
+                category.material.name,
+                category.name,
+                core,
+                `${item.wireSize.sizeMm.toString()} sq mm`,
+              ]
+                .filter(Boolean)
+                .join(" · "),
+              hsnCode: item.hsnCode,
+              quantityMeters: Number(item.quantityMeters),
+              unitPrice: Number(item.unitPrice),
+              lineTotal: Number(item.lineTotal),
+              taxableValue: Number(item.taxableValue),
+              cgstRate: Number(item.cgstRate),
+              cgstAmount: Number(item.cgstAmount),
+              sgstRate: Number(item.sgstRate),
+              sgstAmount: Number(item.sgstAmount),
+              igstRate: Number(item.igstRate),
+              igstAmount: Number(item.igstAmount),
+            };
+          }),
+          subtotal: Number(sale.subtotal),
+          discount: Number(sale.discount),
+          tradeInCredit: Number(sale.tradeInCredit),
+          taxAmount: Number(sale.taxAmount),
+          totalAmount: Number(sale.totalAmount),
+          amountPaid: Number(sale.amountPaid),
+          balanceDue: Number(sale.balanceDue),
+          notes: sale.notes,
+        }}
+      />
 
       {/* Stock deduction details */}
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm print:hidden">
@@ -291,16 +288,25 @@ async function InvoiceContent({ id }: { id: string }) {
   );
 }
 
-export default async function SaleDetailPage({
+async function SaleDetailContent({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  return <InvoiceContent id={id} />;
+}
 
+export default function SaleDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
   return (
     <Suspense fallback={<InvoiceSkeleton />}>
-      <InvoiceContent id={id} />
+      <PermissionGate permission="sales.view">
+        <SaleDetailContent params={params} />
+      </PermissionGate>
     </Suspense>
   );
 }

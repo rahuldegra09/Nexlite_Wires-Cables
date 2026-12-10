@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="520" viewBox="0 0 720 520" fill="none">
+  <defs>
+    <linearGradient id="background" x1="46" y1="31" x2="653" y2="489" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff"/>
+      <stop offset="1" stop-color="#F2E9E1"/>
+    </linearGradient>
+    <linearGradient id="jacket" x1="151" y1="347" x2="507" y2="151" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0F172A"/>
+      <stop offset=".52" stop-color="#334155"/>
+      <stop offset="1" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="copper" x1="421" y1="160" x2="578" y2="264" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FBBF72"/>
+      <stop offset=".48" stop-color="#C96C2D"/>
+      <stop offset="1" stop-color="#8B3E1F"/>
+    </linearGradient>
+    <filter id="shadow" x="59" y="106" width="602" height="350" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="17"/>
+    </filter>
+  </defs>
+  <rect width="720" height="520" rx="32" fill="url(#background)"/>
+  <circle cx="590" cy="93" r="115" fill="#F4D6C8" fill-opacity=".32"/>
+  <circle cx="106" cy="421" r="132" fill="#E6D8CD" fill-opacity=".42"/>
+  <path d="M92 420h536M92 100h536" stroke="#64748B" stroke-opacity=".08" stroke-dasharray="4 12"/>
+  <ellipse cx="357" cy="361" fill="#0F172A" fill-opacity=".24" rx="245" ry="36" filter="url(#shadow)"/>
+  <path d="M125 319c81-105 198-169 335-169h102" stroke="#0B1220" stroke-linecap="round" stroke-width="92"/>
+  <path d="M125 309c81-105 198-169 335-169h102" stroke="url(#jacket)" stroke-linecap="round" stroke-width="76"/>
+  <path d="M127 294c80-99 193-154 330-154h102" stroke="#64748B" stroke-linecap="round" stroke-opacity=".58" stroke-width="5"/>
+  <circle cx="562" cy="150" r="85" fill="#111827"/>
+  <circle cx="562" cy="150" r="72" fill="#64748B"/>
+  <circle cx="562" cy="150" r="59" fill="#E2E8F0"/>
+  <circle cx="562" cy="150" r="48" fill="#B4532A"/>
+  <circle cx="562" cy="150" r="37" fill="url(#copper)"/>
+  <g stroke="#FFE0A6" stroke-linecap="round" stroke-width="4">
+    <path d="M539 128l46 45M548 119l45 45M529 138l45 45M558 113l45 45M521 148l45 45M568 107l45 45M579 107l45 45"/>
+  </g>
+  <circle cx="562" cy="150" r="85" stroke="#fff" stroke-opacity=".75" stroke-width="4"/>
+  <path d="M188 365c104-83 197-119 306-128" stroke="#fff" stroke-linecap="round" stroke-opacity=".22" stroke-width="5"/>
+</svg>

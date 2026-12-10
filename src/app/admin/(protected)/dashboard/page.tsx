@@ -1,293 +1,358 @@
-
 import { Suspense } from "react";
+import { io } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { getCurrentUserPermissions } from "@/lib/permissions";
+import PermissionGate from "@/components/admin/permission-gate";
+import DashboardWorkspace from "./dashboard-workspace";
 
-function StatCard({
-  title,
-  value,
-  description,
-}: {
-  title: string;
-  value: number;
-  description: string;
-}) {
+async function DashboardContent() {
+  await io();
+  const now = new Date();
+  const trendStart = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11, 1),
+  );
+  const currentMonth = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
+  );
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+  const current = await getCurrentUserPermissions();
+  const canViewPayroll = current.permissions.includes("salary.payroll.view");
+  const canViewAttendance = current.permissions.includes(
+    "salary.attendance.view",
+  );
+  const canCreateSales = current.permissions.includes("sales.create");
+  const canCreatePurchases = current.permissions.includes("purchases.create");
+  const canRecordSalesPayments = current.permissions.includes("sales.edit");
+  const canRecordPurchasePayments = current.permissions.includes("purchases.edit");
+  const canCreateInventory = current.permissions.includes("inventory.create");
+  const canViewReports = current.permissions.includes("reports.view");
+
+  const [
+    inventoryTotals,
+    sales,
+    salesFinancials,
+    recentSales,
+    purchases,
+    purchaseFinancials,
+    recentPurchases,
+    recentMovements,
+    stockGroups,
+    lowStockAlerts,
+    movementGroups,
+    scrapSales,
+    payroll,
+    activeEmployees,
+    attendance,
+  ] = await Promise.all([
+    prisma.inventoryUnit.aggregate({
+      where: { status: "ACTIVE", remainingLengthMeters: { gt: 0 } },
+      _sum: { remainingLengthMeters: true },
+      _count: { _all: true },
+    }),
+    prisma.sale.findMany({
+      where: { saleDate: { gte: trendStart } },
+      select: { saleDate: true, totalAmount: true, amountPaid: true, balanceDue: true },
+    }),
+    prisma.sale.aggregate({
+      _sum: { totalAmount: true, amountPaid: true, balanceDue: true },
+      _count: { _all: true },
+    }),
+    prisma.sale.findMany({
+      take: 4,
+      orderBy: { saleDate: "desc" },
+      select: {
+        id: true,
+        invoiceNumber: true,
+        customerName: true,
+        saleDate: true,
+        totalAmount: true,
+        paymentStatus: true,
+      },
+    }),
+    prisma.purchase.findMany({
+      where: { purchaseDate: { gte: trendStart } },
+      select: { purchaseDate: true, subtotal: true },
+    }),
+    prisma.purchase.aggregate({
+      _sum: { subtotal: true, amountPaid: true },
+      _count: { _all: true },
+    }),
+    prisma.purchase.findMany({
+      take: 4,
+      orderBy: { purchaseDate: "desc" },
+      select: {
+        id: true,
+        referenceNumber: true,
+        purchaseDate: true,
+        subtotal: true,
+        purchaseType: true,
+        vendorNameSnapshot: true,
+        purchaseParty: { select: { name: true } },
+      },
+    }),
+    prisma.stockMovement.findMany({
+      take: 4,
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        movementType: true,
+        quantityMeters: true,
+        referenceNumber: true,
+        createdAt: true,
+        inventoryUnit: { select: { unitCode: true } },
+      },
+    }),
+    prisma.inventoryUnit.groupBy({
+      by: ["wireSizeId"],
+      where: { status: "ACTIVE", remainingLengthMeters: { gt: 0 } },
+      _sum: { remainingLengthMeters: true },
+      _count: { _all: true },
+      orderBy: { _sum: { remainingLengthMeters: "desc" } },
+    }),
+    prisma.inventoryLowStockAlert.findMany({
+      where: { isLow: true, decision: null },
+      orderBy: { triggeredAt: "asc" },
+      select: {
+        id: true,
+        availableMeters: true,
+        wireSize: {
+          select: {
+            sizeMm: true,
+            configuration: {
+              select: {
+                coreLabel: true,
+                category: {
+                  select: {
+                    name: true,
+                    material: { select: { name: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    }),
+    prisma.stockMovement.groupBy({
+      by: ["movementType"],
+      where: { createdAt: { gte: new Date(now.getTime() - 30 * 86_400_000) } },
+      _sum: { quantityMeters: true },
+      _count: { _all: true },
+    }),
+    prisma.recoveredMaterialMovement.aggregate({
+      where: {
+        movementType: "SCRAP_SALE",
+        createdAt: { gte: new Date(now.getTime() - 30 * 86_400_000) },
+      },
+      _sum: { quantityKg: true, saleAmount: true },
+      _count: { _all: true },
+    }),
+    canViewPayroll
+      ? prisma.salaryRecord.aggregate({
+          where: { month: currentMonth },
+          _sum: { netSalary: true, amountPaid: true },
+          _count: { _all: true },
+        })
+      : Promise.resolve(null),
+    canViewPayroll
+      ? prisma.employee.count({ where: { status: "ACTIVE" } })
+      : Promise.resolve(0),
+    canViewAttendance
+      ? prisma.attendanceRecord.groupBy({
+          by: ["status"],
+          where: { date: today },
+          _count: { _all: true },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const stockSizes = stockGroups.length
+    ? await prisma.wireSize.findMany({
+        where: { id: { in: stockGroups.map((group) => group.wireSizeId) } },
+        select: {
+          id: true,
+          sizeMm: true,
+          configuration: {
+            select: {
+              coreLabel: true,
+              category: {
+                select: {
+                  name: true,
+                  material: { select: { name: true } },
+                },
+              },
+            },
+          },
+        },
+      })
+    : [];
+  const sizeById = new Map(stockSizes.map((size) => [size.id, size]));
+  const materialStock = new Map<string, { meters: number; units: number }>();
+  const stockBySize = stockGroups.map((group) => {
+    const size = sizeById.get(group.wireSizeId);
+    const material = size?.configuration.category.material.name ?? "Other";
+    const value = materialStock.get(material) ?? { meters: 0, units: 0 };
+    value.meters += Number(group._sum.remainingLengthMeters ?? 0);
+    value.units += group._count._all;
+    materialStock.set(material, value);
+    return {
+      id: group.wireSizeId,
+      label: [
+        material,
+        size?.configuration.category.name,
+        size?.configuration.coreLabel,
+        size ? `${size.sizeMm.toString()} sq mm` : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      meters: Number(group._sum.remainingLengthMeters ?? 0),
+      units: group._count._all,
+    };
+  });
+
+  const activities = [
+    ...recentSales.map((sale) => ({
+      id: `sale-${sale.id}`,
+      kind: "Sale",
+      title: sale.invoiceNumber,
+      detail: sale.customerName,
+      date: sale.saleDate.toISOString(),
+      amount: Number(sale.totalAmount),
+      status: sale.paymentStatus,
+      href: `/admin/sales/${sale.id}`,
+    })),
+    ...recentPurchases.map((purchase) => ({
+      id: `purchase-${purchase.id}`,
+      kind: "Purchase",
+      title: purchase.referenceNumber || "Purchase entry",
+      detail:
+        purchase.purchaseParty?.name ??
+        purchase.vendorNameSnapshot ??
+        (purchase.purchaseType === "LOCAL" ? "Local purchase" : "Purchase register"),
+      date: purchase.purchaseDate.toISOString(),
+      amount: Number(purchase.subtotal),
+      status: purchase.purchaseType,
+      href: "/admin/purchases",
+    })),
+    ...recentMovements.map((movement) => ({
+      id: `movement-${movement.id}`,
+      kind: "Stock",
+      title: movement.movementType.replaceAll("_", " "),
+      detail: `${movement.inventoryUnit.unitCode}${movement.referenceNumber ? ` · ${movement.referenceNumber}` : ""}`,
+      date: movement.createdAt.toISOString(),
+      amount: Number(movement.quantityMeters),
+      status: "MOVEMENT",
+      href: "/admin/inventory",
+    })),
+  ]
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, 6);
+
   return (
-    <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm transition-shadow hover:shadow-md">
-      <p className="text-sm font-medium text-gray-500">{title}</p>
-
-      <p className="mt-3 text-3xl font-semibold tracking-tight text-gray-900">
-        {value.toLocaleString("en-IN")}
-      </p>
-
-      <p className="mt-2 text-xs text-gray-500">{description}</p>
-    </div>
+    <DashboardWorkspace
+      generatedAt={now.toISOString()}
+      canViewPayroll={canViewPayroll}
+      canViewAttendance={canViewAttendance}
+      canCreateSales={canCreateSales}
+      canCreatePurchases={canCreatePurchases}
+      canRecordSalesPayments={canRecordSalesPayments}
+      canRecordPurchasePayments={canRecordPurchasePayments}
+      canCreateInventory={canCreateInventory}
+      canViewReports={canViewReports}
+      inventory={{
+        units: inventoryTotals._count._all,
+        meters: Number(inventoryTotals._sum.remainingLengthMeters ?? 0),
+      }}
+      sales={sales.map((sale) => ({
+        date: sale.saleDate.toISOString(),
+        total: Number(sale.totalAmount),
+        paid: Number(sale.amountPaid),
+        due: Number(sale.balanceDue),
+      }))}
+      salesFinancials={{
+        total: Number(salesFinancials._sum.totalAmount ?? 0),
+        paid: Number(salesFinancials._sum.amountPaid ?? 0),
+        due: Number(salesFinancials._sum.balanceDue ?? 0),
+        invoices: salesFinancials._count._all,
+      }}
+      purchases={purchases.map((purchase) => ({
+        date: purchase.purchaseDate.toISOString(),
+        total: Number(purchase.subtotal),
+      }))}
+      purchaseFinancials={{
+        total: Number(purchaseFinancials._sum.subtotal ?? 0),
+        paid: Number(purchaseFinancials._sum.amountPaid ?? 0),
+        due: Math.max(
+          0,
+          Number(purchaseFinancials._sum.subtotal ?? 0) -
+            Number(purchaseFinancials._sum.amountPaid ?? 0),
+        ),
+        entries: purchaseFinancials._count._all,
+      }}
+      stockBySize={stockBySize.slice(0, 5)}
+      stockByMaterial={[...materialStock].map(([name, value]) => ({
+        name,
+        ...value,
+      }))}
+      lowStockAlerts={lowStockAlerts.map((alert) => ({
+        id: alert.id,
+        label: [
+          alert.wireSize.configuration.category.material.name,
+          alert.wireSize.configuration.category.name,
+          alert.wireSize.configuration.coreLabel,
+          `${alert.wireSize.sizeMm.toString()} sq mm`,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        meters: Number(alert.availableMeters),
+      }))}
+      inventoryFlow={{
+        incomingMeters: movementGroups
+          .filter((movement) => ["RECEIPT", "MANUFACTURE", "RECOVERY"].includes(movement.movementType))
+          .reduce((sum, movement) => sum + Number(movement._sum.quantityMeters ?? 0), 0),
+        incomingEntries: movementGroups
+          .filter((movement) => ["RECEIPT", "MANUFACTURE", "RECOVERY"].includes(movement.movementType))
+          .reduce((sum, movement) => sum + movement._count._all, 0),
+        outgoingMeters: movementGroups
+          .filter((movement) => ["SALE", "SCRAP", "SCRAP_SALE"].includes(movement.movementType))
+          .reduce((sum, movement) => sum + Number(movement._sum.quantityMeters ?? 0), 0),
+        outgoingEntries: movementGroups
+          .filter((movement) => ["SALE", "SCRAP", "SCRAP_SALE"].includes(movement.movementType))
+          .reduce((sum, movement) => sum + movement._count._all, 0),
+      }}
+      scrapSales={{
+        kilograms: Number(scrapSales._sum.quantityKg ?? 0),
+        proceeds: Number(scrapSales._sum.saleAmount ?? 0),
+        entries: scrapSales._count._all,
+      }}
+      activities={activities}
+      payroll={
+        payroll
+          ? {
+              activeEmployees,
+              records: payroll._count._all,
+              net: Number(payroll._sum.netSalary ?? 0),
+              paid: Number(payroll._sum.amountPaid ?? 0),
+              presentToday:
+                attendance.find((entry) => entry.status === "PRESENT")?._count._all ?? 0,
+            }
+          : null
+      }
+    />
   );
 }
 
 function DashboardSkeleton() {
   return (
-    <div className="space-y-8 animate-pulse">
-      <div>
-        <div className="h-4 w-20 rounded bg-gray-200" />
-        <div className="mt-3 h-8 w-48 rounded bg-gray-200" />
-        <div className="mt-3 h-4 w-72 rounded bg-gray-200" />
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        {Array.from({ length: 5 }).map((_, index) => (
-          <div
-            key={index}
-            className="h-32 rounded-2xl border border-gray-200 bg-white"
-          />
+    <div className="animate-pulse space-y-4">
+      <div className="h-16 rounded-2xl bg-slate-200 dark:bg-slate-800" />
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, index) => (
+          <div key={index} className="h-24 rounded-2xl bg-slate-200 dark:bg-slate-800" />
         ))}
       </div>
-
-      <div className="h-64 rounded-2xl border border-gray-200 bg-white" />
-      <div className="h-64 rounded-2xl border border-gray-200 bg-white" />
-    </div>
-  );
-}
-
-async function DashboardContent() {
-  const [
-    materialCount,
-    categoryCount,
-    configurationCount,
-    sizeCount,
-    supplierCount,
-    materials,
-    recentSuppliers,
-  ] = await Promise.all([
-    prisma.wireMaterial.count(),
-
-    prisma.wireCategory.count(),
-
-    prisma.wireConfiguration.count(),
-
-    prisma.wireSize.count(),
-
-    prisma.supplier.count(),
-
-    prisma.wireMaterial.findMany({
-      orderBy: {
-        sortOrder: "asc",
-      },
-      include: {
-        _count: {
-          select: {
-            categories: true,
-            suppliers: true,
-          },
-        },
-      },
-    }),
-
-    prisma.supplier.findMany({
-      take: 5,
-      orderBy: {
-        createdAt: "desc",
-      },
-      include: {
-        suppliedMaterials: {
-          include: {
-            material: true,
-          },
-        },
-      },
-    }),
-  ]);
-
-  return (
-    <div className="space-y-8">
-      {/* Dashboard heading */}
-      <section>
-        <p className="text-sm font-medium text-gray-500">
-          Overview
-        </p>
-
-        <h1 className="mt-1 text-2xl font-semibold text-gray-900">
-          Dashboard
-        </h1>
-
-        <p className="mt-2 text-sm text-gray-500">
-          Here's an overview of your wire catalogue and suppliers.
-        </p>
-      </section>
-
-      {/* Statistics */}
-      <section>
-        <h2 className="mb-4 text-base font-semibold text-gray-800">
-          Catalogue Overview
-        </h2>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-          <StatCard
-            title="Wire Materials"
-            value={materialCount}
-            description="Registered wire materials"
-          />
-
-          <StatCard
-            title="Categories"
-            value={categoryCount}
-            description="Material categories"
-          />
-
-          <StatCard
-            title="Configurations"
-            value={configurationCount}
-            description="Core configurations"
-          />
-
-          <StatCard
-            title="Catalogue Sizes"
-            value={sizeCount}
-            description="Available size options"
-          />
-
-          <StatCard
-            title="Suppliers"
-            value={supplierCount}
-            description="Registered suppliers"
-          />
-        </div>
-      </section>
-
-      {/* Material breakdown */}
-      <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-        <div className="mb-5">
-          <h2 className="text-base font-semibold text-gray-900">
-            Material Breakdown
-          </h2>
-
-          <p className="mt-1 text-sm text-gray-500">
-            Categories and supplier relationships for each material.
-          </p>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[500px] text-left text-sm">
-            <thead>
-              <tr className="border-b border-gray-100 text-gray-500">
-                <th className="pb-3 font-medium">Material</th>
-                <th className="pb-3 font-medium">Categories</th>
-                <th className="pb-3 font-medium">Suppliers</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {materials.map((material) => (
-                <tr
-                  key={material.id}
-                  className="border-b border-gray-50 last:border-0"
-                >
-                  <td className="py-4 font-medium text-gray-900">
-                    {material.name}
-                  </td>
-
-                  <td className="py-4 text-gray-600">
-                    {material._count.categories}
-                  </td>
-
-                  <td className="py-4 text-gray-600">
-                    {material._count.suppliers}
-                  </td>
-                </tr>
-              ))}
-
-              {materials.length === 0 && (
-                <tr>
-                  <td
-                    colSpan={3}
-                    className="py-8 text-center text-gray-500"
-                  >
-                    No wire materials found.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* Recent suppliers */}
-      <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-        <div className="mb-5">
-          <h2 className="text-base font-semibold text-gray-900">
-            Recent Suppliers
-          </h2>
-
-          <p className="mt-1 text-sm text-gray-500">
-            Latest suppliers registered in the system.
-          </p>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[650px] text-left text-sm">
-            <thead>
-              <tr className="border-b border-gray-100 text-gray-500">
-                <th className="pb-3 font-medium">Supplier</th>
-                <th className="pb-3 font-medium">Contact Person</th>
-                <th className="pb-3 font-medium">Location</th>
-                <th className="pb-3 font-medium">Materials</th>
-                <th className="pb-3 font-medium">Status</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {recentSuppliers.map((supplier) => (
-                <tr
-                  key={supplier.id}
-                  className="border-b border-gray-50 last:border-0"
-                >
-                  <td className="py-4 font-medium text-gray-900">
-                    {supplier.name}
-                  </td>
-
-                  <td className="py-4 text-gray-600">
-                    {supplier.contactPerson || "—"}
-                  </td>
-
-                  <td className="py-4 text-gray-600">
-                    {[supplier.city, supplier.state]
-                      .filter(Boolean)
-                      .join(", ") || "—"}
-                  </td>
-
-                  <td className="py-4 text-gray-600">
-                    {supplier.suppliedMaterials
-                      .map((item) => item.material.name)
-                      .join(", ") || "—"}
-                  </td>
-
-                  <td className="py-4">
-                    <span
-                      className={`rounded-full px-3 py-1 text-xs font-medium ${
-                        supplier.status === "ACTIVE"
-                          ? "bg-green-50 text-green-700"
-                          : "bg-gray-100 text-gray-600"
-                      }`}
-                    >
-                      {supplier.status}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-
-              {recentSuppliers.length === 0 && (
-                <tr>
-                  <td
-                    colSpan={5}
-                    className="py-8 text-center text-gray-500"
-                  >
-                    No suppliers found.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <div className="h-[520px] rounded-2xl bg-slate-200 dark:bg-slate-800" />
     </div>
   );
 }
@@ -295,7 +360,9 @@ async function DashboardContent() {
 export default function DashboardPage() {
   return (
     <Suspense fallback={<DashboardSkeleton />}>
-      <DashboardContent />
+      <PermissionGate permission="dashboard.view">
+        <DashboardContent />
+      </PermissionGate>
     </Suspense>
   );
 }

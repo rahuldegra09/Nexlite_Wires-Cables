@@ -2,6 +2,21 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import {
+  Check,
+  ClipboardList,
+  MapPin,
+  ReceiptText,
+  UserRound,
+  Wallet,
+} from "lucide-react";
+import AdminPageHeader from "@/components/admin/layout/admin-page-header";
+import { DashboardActionForm } from "@/components/admin/dashboard-action-feedback";
+import IndiaLocationFields from "@/components/forms/india-location-fields";
+import { GSTIN_PATTERN } from "@/lib/gstin";
+import { amountInWords } from "@/lib/inr-amount-in-words";
+import { calculateInvoiceTax, getTaxKind } from "@/lib/invoice-tax";
+import { defaultInvoiceDeclaration } from "@/lib/invoice-copy";
 import { createSale } from "./actions";
 
 type Catalogue = {
@@ -12,6 +27,8 @@ type Catalogue = {
   categoryName: string;
   coreLabel: string | null;
   sizeMm: string;
+  defaultSaleRate: number | null;
+  hsnCode: string | null;
 };
 
 type Customer = {
@@ -19,6 +36,11 @@ type Customer = {
   name: string;
   phone: string | null;
   email: string | null;
+  gstin: string | null;
+  address: string | null;
+  city: string | null;
+  state: string | null;
+  postalCode: string | null;
 };
 
 type Supplier = {
@@ -26,6 +48,27 @@ type Supplier = {
   name: string;
   phone: string | null;
   email: string | null;
+  gstin: string | null;
+  address: string | null;
+  city: string | null;
+  state: string | null;
+  postalCode: string | null;
+};
+
+type CompanyProfile = {
+  companyName: string | null;
+  legalName: string | null;
+  gstin: string | null;
+  cgstRate: number;
+  sgstRate: number;
+  igstRate: number;
+  state: string | null;
+  address: string | null;
+  city: string | null;
+  postalCode: string | null;
+  phone: string | null;
+  email: string | null;
+  declaration: string | null;
 };
 
 type Warehouse = {
@@ -76,11 +119,13 @@ type Props = {
   catalogue: Catalogue[];
   customers: Customer[];
   suppliers: Supplier[];
+  companyProfile: CompanyProfile | null;
   warehouses: Warehouse[];
   availability: Availability[];
   sales: SaleRecord[];
   productSales: ProductSale[];
   metrics: Metrics;
+  mode: "overview" | "add-sale";
 };
 
 type Line = {
@@ -91,6 +136,8 @@ type Line = {
   wireSizeId: string;
   quantityMeters: string;
   unitPrice: string;
+  saveDefaultSaleRate: boolean;
+  hsnCode: string;
 };
 
 const input =
@@ -115,6 +162,8 @@ const initialLine = (): Line => ({
   wireSizeId: "",
   quantityMeters: "",
   unitPrice: "",
+  saveDefaultSaleRate: false,
+  hsnCode: "",
 });
 
 function StatTile({
@@ -122,19 +171,31 @@ function StatTile({
   value,
   hint,
   accent,
+  tone,
   details,
 }: {
   title: string;
   value: string;
   hint: string;
   accent: string;
+  tone: "indigo" | "emerald" | "amber" | "sky" | "rose" | "violet";
   details: string[];
 }) {
   const [open, setOpen] = useState(false);
+  const toneClasses = {
+    indigo: "from-indigo-600 to-indigo-800 border-indigo-500",
+    emerald: "from-emerald-600 to-emerald-800 border-emerald-500",
+    amber: "from-amber-600 to-amber-800 border-amber-500",
+    sky: "from-sky-600 to-sky-800 border-sky-500",
+    rose: "from-rose-600 to-rose-800 border-rose-500",
+    violet: "from-violet-600 to-violet-800 border-violet-500",
+  }[tone];
 
   return (
     <div
-      className="group relative rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg"
+      className={`group relative rounded-2xl border bg-gradient-to-br p-5 text-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg ${
+        open ? "z-30" : "z-auto"
+      } ${toneClasses}`}
       onPointerEnter={(event) => {
         if (event.pointerType === "mouse") setOpen(true);
       }}
@@ -149,16 +210,16 @@ function StatTile({
         aria-expanded={open}
       >
         <div className="flex items-start justify-between gap-3">
-          <p className="text-sm font-medium text-slate-500">{title}</p>
+          <p className="text-sm font-medium text-white">{title}</p>
           <span className={`h-2.5 w-2.5 rounded-full ${accent}`} />
         </div>
 
-        <p className="mt-3 break-words text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
+        <p className="mt-3 break-words text-2xl font-semibold tracking-tight text-white sm:text-3xl">
           {value}
         </p>
 
-        <p className="mt-2 text-xs text-slate-500">{hint}</p>
-        <p className="mt-3 text-[11px] font-semibold text-indigo-600">
+        <p className="mt-2 text-xs text-white">{hint}</p>
+        <p className="mt-3 text-[11px] font-semibold text-white">
           Hover or tap for details ↗
         </p>
       </button>
@@ -192,7 +253,7 @@ function StatTile({
             </ul>
           ) : (
             <p className="text-xs text-slate-500">
-              No matching sales recorded in the database yet.
+              No matching Invoices recorded in the database yet.
             </p>
           )}
         </div>
@@ -205,25 +266,48 @@ export default function SalesClient({
   catalogue,
   customers,
   suppliers,
+  companyProfile,
   warehouses,
   availability,
   sales,
   productSales,
   metrics,
+  mode,
 }: Props) {
-  const [modal, setModal] = useState(false);
+  const addPage = mode === "add-sale";
   const [buyerType, setBuyerType] = useState<
     "CUSTOMER" | "SUPPLIER" | "WALK_IN"
   >("WALK_IN");
 
   const [customerMode, setCustomerMode] = useState("walkin");
+  const [newCustomerName, setNewCustomerName] = useState("");
+  const [newCustomerPhone, setNewCustomerPhone] = useState("");
+  const [newCustomerEmail, setNewCustomerEmail] = useState("");
+  const [newCustomerGstin, setNewCustomerGstin] = useState("");
+  const [newCustomerAddress, setNewCustomerAddress] = useState("");
+  const [newCustomerCity, setNewCustomerCity] = useState("");
+  const [newCustomerState, setNewCustomerState] = useState("");
+  const [newCustomerPostalCode, setNewCustomerPostalCode] = useState("");
+  const [shipToName, setShipToName] = useState("");
+  const [shipToGstin, setShipToGstin] = useState("");
+  const [shipToAddress, setShipToAddress] = useState("");
+  const [shipToCity, setShipToCity] = useState("");
+  const [shipToState, setShipToState] = useState("");
+  const [shipToPostalCode, setShipToPostalCode] = useState("");
   const [supplierId, setSupplierId] = useState("");
   const [warehouseId, setWarehouseId] = useState(
     warehouses[0]?.id ?? ""
   );
 
   const [discount, setDiscount] = useState("0");
+  const [tradeInEnabled, setTradeInEnabled] = useState(false);
+  const [tradeInMaterial, setTradeInMaterial] = useState("");
+  const [tradeInQuantity, setTradeInQuantity] = useState("");
+  const [tradeInUnit, setTradeInUnit] = useState("METER");
+  const [tradeInCredit, setTradeInCredit] = useState("");
   const [amountPaid, setAmountPaid] = useState("0");
+  const [paymentMethod, setPaymentMethod] = useState("");
+  const [invoiceNotes, setInvoiceNotes] = useState("");
 
   const [lines, setLines] = useState<Line[]>([initialLine()]);
   const [search, setSearch] = useState("");
@@ -237,9 +321,11 @@ export default function SalesClient({
   }, 0);
 
   const safeDiscount = Math.max(0, Number(discount) || 0);
-  const total = Math.max(0, subtotal - safeDiscount);
+  const safeTradeInCredit = tradeInEnabled
+    ? Math.max(0, Number(tradeInCredit) || 0)
+    : 0;
+  const appliedDiscount = safeDiscount + safeTradeInCredit;
   const paid = Math.max(0, Number(amountPaid) || 0);
-  const balance = Math.max(0, total - paid);
 
   const best = productSales[0];
   const least = productSales.length
@@ -327,6 +413,8 @@ export default function SalesClient({
       wireSizeId: line.wireSizeId,
       quantityMeters: Number(line.quantityMeters),
       unitPrice: Number(line.unitPrice),
+      saveDefaultSaleRate: line.saveDefaultSaleRate,
+      hsnCode: line.hsnCode,
     }))
   );
 
@@ -353,66 +441,244 @@ export default function SalesClient({
     );
   };
 
-  const resetForm = () => {
-    setBuyerType("WALK_IN");
-    setCustomerMode("walkin");
-    setSupplierId("");
-    setWarehouseId(warehouses[0]?.id ?? "");
-    setDiscount("0");
-    setAmountPaid("0");
-    setLines([initialLine()]);
-  };
-
-  const openModal = () => {
-    resetForm();
-    setModal(true);
-  };
-
   const selectedCustomerId =
     customerMode !== "new" && customerMode !== "walkin"
       ? customerMode
       : "";
+  const selectedCustomer = customers.find(
+    (customer) => customer.id === selectedCustomerId
+  );
+  const selectedSupplier = suppliers.find(
+    (supplier) => supplier.id === supplierId
+  );
+  const selectedWarehouse = warehouses.find(
+    (warehouse) => warehouse.id === warehouseId
+  );
+  const billToGstin =
+    buyerType === "CUSTOMER"
+      ? customerMode === "new"
+        ? newCustomerGstin
+        : selectedCustomer?.gstin ?? ""
+      : buyerType === "SUPPLIER"
+        ? selectedSupplier?.gstin ?? ""
+        : "";
+  const billToState =
+    buyerType === "CUSTOMER"
+      ? customerMode === "new"
+        ? newCustomerState
+        : selectedCustomer?.state ?? ""
+      : buyerType === "SUPPLIER"
+        ? selectedSupplier?.state ?? ""
+        : "";
+  const placeOfSupplyState =
+    shipToState ||
+    billToState ||
+    (buyerType === "WALK_IN" ? companyProfile?.state ?? "" : "");
+  const cgstRate = companyProfile?.cgstRate ?? 0;
+  const sgstRate = companyProfile?.sgstRate ?? 0;
+  const igstRate = companyProfile?.igstRate ?? 0;
+  const hasConfiguredTaxRates = cgstRate > 0 || sgstRate > 0 || igstRate > 0;
+  const hasInvoiceItems = lines.some((line) => Boolean(line.wireSizeId));
+  const localRatesConfigured = cgstRate > 0 || sgstRate > 0;
+  const taxKind = getTaxKind({
+    sellerGstin: companyProfile?.gstin,
+    buyerGstin: shipToGstin || (shipToState ? null : billToGstin),
+    sellerState: companyProfile?.state,
+    buyerState: placeOfSupplyState,
+  });
+  const taxRateMissingForMode =
+    (taxKind === "INTER" && localRatesConfigured && igstRate === 0) ||
+    (taxKind === "INTRA" && !localRatesConfigured && igstRate > 0);
+  const previewBuyerName =
+    buyerType === "CUSTOMER"
+      ? customerMode === "new"
+        ? newCustomerName.trim() || "New customer"
+        : selectedCustomer?.name || "Select customer"
+      : buyerType === "SUPPLIER"
+        ? selectedSupplier?.name || "Select supplier"
+        : "Walk-in Customer";
+  const previewBuyerContact =
+    buyerType === "CUSTOMER" && customerMode === "new"
+      ? newCustomerPhone || newCustomerEmail
+      : buyerType === "CUSTOMER"
+        ? selectedCustomer?.phone || selectedCustomer?.email
+        : buyerType === "SUPPLIER"
+          ? selectedSupplier?.phone || selectedSupplier?.email
+          : null;
+  const buyerAddressParts =
+    buyerType === "CUSTOMER"
+      ? customerMode === "new"
+          ? [
+              newCustomerAddress,
+              newCustomerCity,
+              newCustomerState,
+              newCustomerPostalCode,
+            ]
+          : [
+              selectedCustomer?.address,
+              selectedCustomer?.city,
+              selectedCustomer?.state,
+              selectedCustomer?.postalCode,
+            ]
+      : buyerType === "SUPPLIER"
+          ? [
+              selectedSupplier?.address,
+              selectedSupplier?.city,
+              selectedSupplier?.state,
+              selectedSupplier?.postalCode,
+            ]
+          : [];
+  const previewBuyerAddress = buyerAddressParts.filter(Boolean).join(", ");
+  const previewShipToName = shipToName.trim() || previewBuyerName;
+  const previewShipToAddress = [
+    shipToAddress || buyerAddressParts[0],
+    buyerType === "WALK_IN" ? shipToCity : buyerAddressParts[1],
+    buyerType === "WALK_IN" ? shipToState : buyerAddressParts[2],
+    buyerType === "WALK_IN" ? shipToPostalCode : buyerAddressParts[3],
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const previewShipToGstin = shipToGstin || billToGstin;
+  const companyProfileAddress = [
+    companyProfile?.address,
+    companyProfile?.city,
+    companyProfile?.state,
+    companyProfile?.postalCode,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const previewLines = lines.map((line) => {
+    const product = catalogue.find((item) => item.id === line.wireSizeId);
+    return {
+      id: line.id,
+      label: product
+        ? `${product.materialName} · ${product.categoryName}${product.coreLabel ? ` · ${product.coreLabel}` : ""} · ${product.sizeMm} Sq mm`
+        : "Choose wire size",
+      quantity: Number(line.quantityMeters) || 0,
+      rate: Number(line.unitPrice) || 0,
+      amount:
+        Number(line.quantityMeters) > 0 && Number(line.unitPrice) >= 0
+          ? Number(
+              (
+                Number(line.quantityMeters) * Number(line.unitPrice)
+              ).toFixed(2)
+            )
+          : 0,
+      hsnCode: line.hsnCode,
+      available:
+        availability.find(
+          (item) =>
+            item.wireSizeId === line.wireSizeId &&
+            item.warehouseId === warehouseId
+        )?.metres ?? 0,
+      selected: Boolean(product),
+    };
+  });
+  const taxPreview = calculateInvoiceTax(
+    previewLines.map((line) => ({
+      lineTotal: line.amount,
+      cgstRate,
+      sgstRate,
+      igstRate,
+    })),
+    appliedDiscount,
+    taxKind,
+  );
+  const total = taxPreview.totalAmount;
+  const balance = Math.max(0, total - paid);
+  const hasTaxableItems = hasConfiguredTaxRates && hasInvoiceItems;
+  const invalidPartyGstin = [billToGstin, shipToGstin].some(
+    (gstin) => Boolean(gstin) && !GSTIN_PATTERN.test(gstin.toUpperCase()),
+  );
+  const taxConfigurationInvalid =
+    hasTaxableItems &&
+    (!companyProfile?.gstin ||
+      !companyProfile.state ||
+      !(placeOfSupplyState || billToGstin || shipToGstin) ||
+      !taxKind ||
+      taxRateMissingForMode ||
+      lines.some(
+        (line) =>
+          Boolean(line.wireSizeId) && !/^\d{4,8}$/.test(line.hsnCode),
+      ));
+  const previewPaymentStatus =
+    total > 0 && balance <= 0
+      ? "PAID"
+      : paid > 0
+        ? "PARTIAL"
+        : "UNPAID";
 
   const lineHasInvalidData = lines.some(
     (line) =>
       !line.wireSizeId ||
       !(Number(line.quantityMeters) > 0) ||
-      !(Number(line.unitPrice) >= 0)
+      !(Number(line.unitPrice) >= 0) ||
+      ((hasConfiguredTaxRates || line.hsnCode) &&
+        !/^\d{4,8}$/.test(line.hsnCode))
   );
+  const tradeInIsInvalid =
+    tradeInEnabled &&
+    (!["COPPER", "ALUMINIUM"].includes(tradeInMaterial) ||
+      !(Number(tradeInQuantity) > 0) ||
+      Math.round(Number(tradeInQuantity) * 1000) !==
+        Number(tradeInQuantity) * 1000 ||
+      !["KG", "METER"].includes(tradeInUnit) ||
+      !(Number(tradeInCredit) > 0) ||
+      Math.abs(
+        Number(tradeInCredit) * 100 -
+          Math.round(Number(tradeInCredit) * 100),
+      ) > 1e-8);
 
   const buyerIsInvalid =
     (buyerType === "CUSTOMER" &&
-      customerMode === "walkin") ||
+      (customerMode === "walkin" ||
+        (customerMode === "new" && !newCustomerName.trim()))) ||
     (buyerType === "SUPPLIER" && !supplierId);
+  const requestedByWireSize = lines.reduce((totals, line) => {
+    if (line.wireSizeId) {
+      totals.set(
+        line.wireSizeId,
+        (totals.get(line.wireSizeId) ?? 0) +
+          (Number(line.quantityMeters) || 0)
+      );
+    }
+    return totals;
+  }, new Map<string, number>());
+  const lineHasInsufficientStock = [...requestedByWireSize].some(
+    ([wireSizeId, requested]) => {
+      const available =
+        availability.find(
+          (item) =>
+            item.wireSizeId === wireSizeId &&
+            item.warehouseId === warehouseId
+        )?.metres ?? 0;
+      return requested > available + 0.000001;
+    }
+  );
 
   const canSubmit =
     warehouses.length > 0 &&
     !lineHasInvalidData &&
+    !tradeInIsInvalid &&
+    !lineHasInsufficientStock &&
     !buyerIsInvalid &&
-    safeDiscount <= subtotal &&
+    !invalidPartyGstin &&
+    !taxConfigurationInvalid &&
+    appliedDiscount <= subtotal &&
     paid <= total;
 
   return (
-    <div className="space-y-7">
-      {/* Page heading */}
-      <section className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-indigo-600">
-            Business management
-          </p>
-          <h1 className="mt-1 text-2xl font-semibold text-slate-900">
-            Sales
-          </h1>
-          <p className="mt-2 text-sm text-slate-500">
-            Manage invoices, customer sales, supplier sales and payments.
-          </p>
-        </div>
+    <div className="admin-page-content space-y-7 px-1 sm:px-2">
+      <AdminPageHeader
+        title={addPage ? "Create Invoice" : "All Invoices"}
+        description={addPage ? "" : "Manage invoices, customer sales, supplier sales and payments."}
+        addHref="/admin/sales/add-sale"
+        addLabel="Add Sale"
+        backHref={addPage ? "/admin/sales" : undefined}
+      />
 
-        <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">
-          Live database
-        </span>
-      </section>
-
+      {!addPage && (
+      <>
       {/* Dashboard tiles */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <StatTile
@@ -420,6 +686,7 @@ export default function SalesClient({
           value={inr(metrics.totalRevenue)}
           hint={`${metrics.invoiceCount} invoices recorded`}
           accent="bg-indigo-500"
+          tone="indigo"
           details={tileDetails[0]}
         />
 
@@ -428,6 +695,7 @@ export default function SalesClient({
           value={best ? `${fmt(best.quantityMeters)} m` : "—"}
           hint={best?.name ?? "No sales recorded"}
           accent="bg-emerald-500"
+          tone="emerald"
           details={tileDetails[1]}
         />
 
@@ -436,6 +704,7 @@ export default function SalesClient({
           value={least ? `${fmt(least.quantityMeters)} m` : "—"}
           hint={least?.name ?? "No sales recorded"}
           accent="bg-amber-500"
+          tone="amber"
           details={tileDetails[2]}
         />
 
@@ -444,6 +713,7 @@ export default function SalesClient({
           value={inr(metrics.todayRevenue)}
           hint={`${metrics.todayCount} invoices today`}
           accent="bg-sky-500"
+          tone="sky"
           details={tileDetails[3]}
         />
 
@@ -452,6 +722,7 @@ export default function SalesClient({
           value={inr(metrics.pendingAmount)}
           hint={`${metrics.pendingCount} invoices with balance`}
           accent="bg-rose-500"
+          tone="rose"
           details={tileDetails[4]}
         />
 
@@ -460,31 +731,9 @@ export default function SalesClient({
           value={inr(metrics.monthRevenue)}
           hint="Sales value for current month"
           accent="bg-violet-500"
+          tone="violet"
           details={tileDetails[5]}
         />
-      </section>
-
-      {/* Sales register */}
-      <section className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-5">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-indigo-600">
-            Sales operations
-          </p>
-          <h2 className="mt-1 text-lg font-semibold text-slate-900">
-            Sales register
-          </h2>
-          <p className="mt-1 text-sm text-slate-500">
-            Create invoices and automatically deduct stock using FIFO.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={openModal}
-          className="w-full rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-600/20 transition hover:bg-indigo-700 sm:w-auto"
-        >
-          ＋ Add Sale
-        </button>
       </section>
 
       {/* Sales history */}
@@ -492,7 +741,7 @@ export default function SalesClient({
         <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="font-semibold text-slate-900">
-              Sales records
+              Invoice records
             </h2>
             <p className="mt-1 text-xs text-slate-500">
               {sales.length} invoices from the database
@@ -604,56 +853,24 @@ export default function SalesClient({
           </table>
         </div>
       </section>
+      </>
+      )}
 
-      {/* Add sale modal */}
-      {modal && (
-        <div
-          className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/55 p-0 backdrop-blur-sm sm:items-center sm:p-4"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              setModal(false);
-            }
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="sale-modal-title"
-            className="max-h-[96dvh] w-full overflow-y-auto rounded-t-3xl bg-white shadow-2xl sm:max-h-[92dvh] sm:max-w-4xl sm:rounded-3xl"
+      {/* Add sale form */}
+      {addPage && (
+        <div className="w-full">
+          <DashboardActionForm
+            id="sale-invoice-form"
+            action={createSale}
+            className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]"
           >
-            {/* Modal heading */}
-            <div className="sticky top-0 z-10 flex items-start justify-between border-b border-slate-100 bg-white px-4 py-4 sm:px-6">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-indigo-600">
-                  New transaction
-                </p>
-                <h2
-                  id="sale-modal-title"
-                  className="mt-1 text-xl font-semibold text-slate-900"
-                >
-                  Create Sale
-                </h2>
-                <p className="mt-1 text-sm text-slate-500">
-                  Select a buyer, warehouse and wire items.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setModal(false)}
-                className="h-9 w-9 rounded-full border border-slate-200 text-xl text-slate-500"
-                aria-label="Close modal"
-              >
-                ×
-              </button>
-            </div>
-
-            <form action={createSale} className="space-y-6 p-4 sm:p-6">
+            <div className="order-2 space-y-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-slate-900/90 sm:p-6 xl:order-1">
               {/* Buyer type */}
               <section className="space-y-3">
-                <h3 className="font-semibold text-slate-900">
-                  Buyer information
-                </h3>
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-indigo-600 dark:text-indigo-300">Step 1 · Buyer & delivery</p>
+                  <h3 className="mt-1 font-semibold text-slate-900 dark:text-white">Buyer and consignee information</h3>
+                </div>
 
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   {[
@@ -684,18 +901,32 @@ export default function SalesClient({
                             | "WALK_IN"
                         );
                         setCustomerMode("walkin");
+                        setNewCustomerName("");
+                        setNewCustomerPhone("");
+                        setNewCustomerEmail("");
+                        setNewCustomerGstin("");
+                        setNewCustomerAddress("");
+                        setNewCustomerCity("");
+                        setNewCustomerState("");
+                        setNewCustomerPostalCode("");
+                        setShipToName("");
+                        setShipToGstin("");
+                        setShipToAddress("");
+                        setShipToCity("");
+                        setShipToState("");
+                        setShipToPostalCode("");
                         setSupplierId("");
                       }}
                       className={`rounded-xl border p-3 text-left transition ${
                         buyerType === option.value
-                          ? "border-indigo-500 bg-indigo-50 ring-2 ring-indigo-100"
-                          : "border-slate-200 hover:border-slate-300"
+                          ? "border-indigo-500 bg-indigo-50 ring-2 ring-indigo-100 dark:border-indigo-400 dark:bg-indigo-400/10 dark:ring-indigo-400/20"
+                          : "border-slate-200 hover:border-slate-300 dark:border-white/10 dark:hover:border-white/20"
                       }`}
                     >
-                      <p className="text-sm font-semibold text-slate-800">
+                      <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
                         {option.label}
                       </p>
-                      <p className="mt-1 text-xs text-slate-500">
+                      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                         {option.description}
                       </p>
                     </button>
@@ -709,7 +940,7 @@ export default function SalesClient({
                 />
 
                 {buyerType === "CUSTOMER" && (
-                  <div className="space-y-3 rounded-2xl bg-slate-50 p-4">
+                  <div className="space-y-3 rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/70">
                     <label className="block space-y-2 text-sm font-medium text-slate-700">
                       Select customer
                       <select
@@ -757,22 +988,67 @@ export default function SalesClient({
                     </div>
 
                     {customerMode === "new" && (
-                      <div className="grid gap-3 sm:grid-cols-3">
+                      <div className="grid gap-3 sm:grid-cols-2">
                         <input
                           name="newCustomerName"
                           required
+                          value={newCustomerName}
+                          onChange={(event) => setNewCustomerName(event.target.value)}
                           placeholder="Customer name"
                           className={input}
                         />
                         <input
                           name="newCustomerPhone"
+                          value={newCustomerPhone}
+                          onChange={(event) => setNewCustomerPhone(event.target.value)}
                           placeholder="Phone"
                           className={input}
                         />
                         <input
                           name="newCustomerEmail"
                           type="email"
+                          value={newCustomerEmail}
+                          onChange={(event) => setNewCustomerEmail(event.target.value)}
                           placeholder="Email"
+                          className={input}
+                        />
+                        <input
+                          name="newCustomerGstin"
+                          value={newCustomerGstin}
+                          onChange={(event) =>
+                            setNewCustomerGstin(event.target.value.toUpperCase())
+                          }
+                          maxLength={15}
+                          placeholder="GSTIN (optional)"
+                          className={input}
+                        />
+                        <input
+                          name="newCustomerAddress"
+                          value={newCustomerAddress}
+                          onChange={(event) =>
+                            setNewCustomerAddress(event.target.value)
+                          }
+                          placeholder="Billing address"
+                          className={input}
+                        />
+                        <IndiaLocationFields
+                          cityName="newCustomerCity"
+                          stateName="newCustomerState"
+                          onStateChange={(value) => {
+                            setNewCustomerState(value);
+                            setNewCustomerCity("");
+                          }}
+                          onCityChange={setNewCustomerCity}
+                        />
+                        <input
+                          name="newCustomerPostalCode"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={newCustomerPostalCode}
+                          onChange={(event) =>
+                            setNewCustomerPostalCode(event.target.value)
+                          }
+                          placeholder="Postal code"
                           className={input}
                         />
                       </div>
@@ -788,44 +1064,120 @@ export default function SalesClient({
                 )}
 
                 {buyerType === "SUPPLIER" && (
-                  <label className="block space-y-2 text-sm font-medium text-slate-700">
-                    Select supplier
-                    <select
-                      name="supplierId"
-                      required
-                      value={supplierId}
-                      onChange={(event) =>
-                        setSupplierId(event.target.value)
-                      }
-                      className={input}
-                    >
-                      <option value="">Select supplier</option>
-                      {suppliers.map((supplier) => (
-                        <option
-                          key={supplier.id}
-                          value={supplier.id}
-                        >
-                          {supplier.name}
-                          {supplier.phone
-                            ? ` · ${supplier.phone}`
-                            : ""}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <div className="space-y-3">
+                    <label className="block space-y-2 text-sm font-medium text-slate-700">
+                      Select supplier
+                      <select
+                        name="supplierId"
+                        required
+                        value={supplierId}
+                        onChange={(event) =>
+                          setSupplierId(event.target.value)
+                        }
+                        className={input}
+                      >
+                        <option value="">Select supplier</option>
+                        {suppliers.map((supplier) => (
+                          <option key={supplier.id} value={supplier.id}>
+                            {supplier.name}
+                            {supplier.phone ? ` · ${supplier.phone}` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {selectedSupplier && (
+                      <p className="rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-600">
+                        {selectedSupplier.gstin
+                          ? `GSTIN ${selectedSupplier.gstin} · `
+                          : ""}
+                        {[
+                          selectedSupplier.address,
+                          selectedSupplier.city,
+                          selectedSupplier.state,
+                          selectedSupplier.postalCode,
+                        ]
+                          .filter(Boolean)
+                          .join(", ") || "No supplier address saved"}
+                      </p>
+                    )}
+                  </div>
                 )}
 
-                {buyerType === "WALK_IN" && (
-                  <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">
-                    This invoice will be recorded under Walk-in Customer.
-                  </p>
-                )}
+                <div className="space-y-3 border-t border-slate-200 pt-4 dark:border-white/10">
+                  <div>
+                    <h4 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                      Delivery address & consignee
+                    </h4>
+                    <p className="mt-1 text-xs leading-5 text-slate-500">
+                      Optional. Leave blank to use the buyer&apos;s billing details.
+                    </p>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <input
+                      name="shipToName"
+                      maxLength={160}
+                      value={shipToName}
+                      onChange={(event) => setShipToName(event.target.value)}
+                      placeholder="Consignee / ship-to name"
+                      className={input}
+                    />
+                    <input
+                      name="shipToGstin"
+                      value={shipToGstin}
+                      onChange={(event) =>
+                        setShipToGstin(event.target.value.toUpperCase())
+                      }
+                      maxLength={15}
+                      placeholder="Consignee GSTIN (if different)"
+                      className={input}
+                    />
+                    <input
+                      name="shipToAddress"
+                      maxLength={500}
+                      value={shipToAddress}
+                      onChange={(event) =>
+                        setShipToAddress(event.target.value)
+                      }
+                      placeholder="Consignee address"
+                      className={`${input} sm:col-span-2`}
+                    />
+                    {buyerType === "WALK_IN" && (
+                      <>
+                        <IndiaLocationFields
+                          cityName="shipToCity"
+                          stateName="shipToState"
+                          cityLabel="Consignee city"
+                          stateLabel="Consignee state"
+                          onStateChange={(value) => {
+                            setShipToState(value);
+                            setShipToCity("");
+                          }}
+                          onCityChange={setShipToCity}
+                        />
+                        <input
+                          name="shipToPostalCode"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={shipToPostalCode}
+                          onChange={(event) =>
+                            setShipToPostalCode(event.target.value)
+                          }
+                          placeholder="Consignee postal code"
+                          className={input}
+                        />
+                      </>
+                    )}
+                  </div>
+                </div>
               </section>
 
               {/* Warehouse */}
               <section>
-                <label className="block space-y-2 text-sm font-medium text-slate-700">
-                  Warehouse
+                <div className="mb-3">
+                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-indigo-600 dark:text-indigo-300">Step 2 · Location</p>
+                </div>
+                <label className="block space-y-2 text-sm font-medium text-slate-700 dark:text-slate-300">
+                  Dispatch warehouse
                   <select
                     name="warehouseId"
                     required
@@ -852,9 +1204,8 @@ export default function SalesClient({
               <section className="space-y-4">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <h3 className="font-semibold text-slate-900">
-                      Wire items
-                    </h3>
+                    <p className="text-xs font-bold uppercase tracking-[0.16em] text-indigo-600 dark:text-indigo-300">Step 3 · Items</p>
+                    <h3 className="mt-1 font-semibold text-slate-900 dark:text-white">Wire items</h3>
                     <p className="mt-1 text-xs text-slate-500">
                       Select the catalogue size and enter the quantity.
                     </p>
@@ -912,6 +1263,9 @@ export default function SalesClient({
                       cores.length > 0
                         ? item.coreLabel === line.coreLabel
                         : !item.coreLabel
+                  );
+                  const selectedSize = catalogue.find(
+                    (item) => item.id === line.wireSizeId,
                   );
 
                   const selectedAvailability =
@@ -1022,24 +1376,34 @@ export default function SalesClient({
                         )}
 
                         <label className="space-y-1.5 text-xs font-medium text-slate-600">
-                          Size (mm)
+                          Size (Sq mm)
                           <select
                             value={line.wireSizeId}
                             disabled={
                               !line.categoryId ||
                               (cores.length > 0 && !line.coreLabel)
                             }
-                            onChange={(event) =>
+                            onChange={(event) => {
+                              const selectedSize = catalogue.find(
+                                (item) => item.id === event.target.value,
+                              );
+
                               updateLine(line.id, {
                                 wireSizeId: event.target.value,
-                              })
-                            }
+                                unitPrice:
+                                  selectedSize?.defaultSaleRate == null
+                                    ? "0"
+                                    : String(selectedSize.defaultSaleRate),
+                                saveDefaultSaleRate: false,
+                                hsnCode: selectedSize?.hsnCode ?? "",
+                              });
+                            }}
                             className={input}
                           >
                             <option value="">Select size</option>
                             {sizes.map((item) => (
                               <option key={item.id} value={item.id}>
-                                {item.sizeMm} mm
+                                {item.sizeMm} Sq mm
                               </option>
                             ))}
                           </select>
@@ -1069,15 +1433,55 @@ export default function SalesClient({
                             min="0"
                             step="0.01"
                             value={line.unitPrice}
-                            onChange={(event) =>
+                            onChange={(event) => {
+                              const value = event.target.value;
                               updateLine(line.id, {
-                                unitPrice: event.target.value,
-                              })
-                            }
+                                unitPrice: value,
+                                saveDefaultSaleRate:
+                                  (selectedSize?.defaultSaleRate == null ||
+                                    selectedSize.defaultSaleRate === 0) &&
+                                  value.trim() !== "",
+                              });
+                            }}
                             className={input}
                             placeholder="Enter rate"
                           />
+                          <span className="block text-[11px] font-normal text-slate-500">
+                            {selectedSize?.defaultSaleRate != null &&
+                            selectedSize.defaultSaleRate > 0
+                              ? "This changes this sale only. Update the saved rate in Categories."
+                              : "An entered rate becomes the default for this size."}
+                          </span>
                         </label>
+                        <label className="space-y-1.5 text-xs font-medium text-slate-600">
+                          HSN / SAC code
+                          <input
+                            value={line.hsnCode}
+                            readOnly={Boolean(selectedSize?.hsnCode)}
+                            onChange={(event) =>
+                              updateLine(line.id, {
+                                hsnCode: event.target.value.replace(/\D/g, "").slice(0, 8),
+                              })
+                            }
+                            inputMode="numeric"
+                            placeholder={
+                              selectedSize?.hsnCode
+                                ? "Loaded from catalogue"
+                                : "Enter product HSN/SAC"
+                            }
+                            className={input}
+                          />
+                          <span className="block text-[11px] font-normal text-slate-500">
+                            {selectedSize?.hsnCode
+                              ? "Saved HSN is locked here; change it in Categories."
+                              : "An entered HSN is saved as this size’s default."}
+                          </span>
+                        </label>
+                        <div className="flex items-center rounded-xl bg-indigo-50 px-3 py-2 text-xs font-medium text-indigo-800 sm:col-span-2">
+                          {taxKind === "INTER"
+                            ? `IGST ${igstRate.toFixed(2)}% · from Company Profile`
+                            : `CGST ${cgstRate.toFixed(2)}% · SGST ${sgstRate.toFixed(2)}% · from Company Profile`}
+                        </div>
                       </div>
 
                       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs">
@@ -1104,6 +1508,99 @@ export default function SalesClient({
                 })}
               </section>
 
+              <section className="space-y-4 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-4 dark:border-indigo-400/15 dark:bg-indigo-400/5">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-indigo-600 dark:text-indigo-300">
+                    Customer exchange
+                  </p>
+                  <h3 className="mt-1 font-semibold text-slate-900 dark:text-white">
+                    Old cable trade-in
+                  </h3>
+                  <p className="mt-1 text-xs leading-5 text-slate-600 dark:text-slate-400">
+                    Record only the metal, quantity, unit, and agreed credit.
+                    The old cable will be held for material recovery.
+                  </p>
+                </div>
+
+                <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-indigo-100 bg-white p-3 text-sm font-medium text-slate-800 dark:border-white/10 dark:bg-slate-900 dark:text-slate-100">
+                  <input
+                    type="checkbox"
+                    name="hasTradeIn"
+                    value="yes"
+                    checked={tradeInEnabled}
+                    onChange={(event) => setTradeInEnabled(event.target.checked)}
+                    className="mt-0.5 size-4 shrink-0 accent-indigo-600"
+                  />
+                  <span>Customer is giving old copper or aluminium cable for a discount</span>
+                </label>
+
+                {tradeInEnabled && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="space-y-2 text-sm font-medium text-slate-700 dark:text-slate-300">
+                      Metal
+                      <select
+                        name="tradeInMaterial"
+                        required
+                        value={tradeInMaterial}
+                        onChange={(event) => setTradeInMaterial(event.target.value)}
+                        className={input}
+                      >
+                        <option value="">Select metal</option>
+                        <option value="COPPER">Copper</option>
+                        <option value="ALUMINIUM">Aluminium</option>
+                      </select>
+                    </label>
+
+                    <label className="space-y-2 text-sm font-medium text-slate-700 dark:text-slate-300">
+                      Quantity
+                      <div className="flex gap-2">
+                        <input
+                          name="tradeInQuantity"
+                          type="number"
+                          min="0.001"
+                          step="0.001"
+                          required
+                          value={tradeInQuantity}
+                          onChange={(event) =>
+                            setTradeInQuantity(event.target.value)
+                          }
+                          className={input}
+                          placeholder="Enter quantity"
+                        />
+                        <select
+                          name="tradeInUnit"
+                          value={tradeInUnit}
+                          onChange={(event) => setTradeInUnit(event.target.value)}
+                          aria-label="Trade-in quantity unit"
+                          className={`${input} max-w-28`}
+                        >
+                          <option value="METER">Metres</option>
+                          <option value="KG">Kg</option>
+                        </select>
+                      </div>
+                    </label>
+
+                    <label className="space-y-2 text-sm font-medium text-slate-700 dark:text-slate-300 sm:col-span-2">
+                      Agreed trade-in discount / credit (₹)
+                      <input
+                        name="tradeInCredit"
+                        type="number"
+                        min="0.01"
+                        max={Math.max(0, subtotal - safeDiscount).toFixed(2)}
+                        step="0.01"
+                        required
+                        value={tradeInCredit}
+                        onChange={(event) =>
+                          setTradeInCredit(event.target.value)
+                        }
+                        className={input}
+                        placeholder="Enter the agreed amount"
+                      />
+                    </label>
+                  </div>
+                )}
+              </section>
+
               <input
                 type="hidden"
                 name="itemsJson"
@@ -1112,13 +1609,14 @@ export default function SalesClient({
 
               {/* Payment and discount */}
               <section className="space-y-4">
-                <h3 className="font-semibold text-slate-900">
-                  Payment details
-                </h3>
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-indigo-600 dark:text-indigo-300">Step 4 · Payment</p>
+                  <h3 className="mt-1 font-semibold text-slate-900 dark:text-white">Payment details</h3>
+                </div>
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <label className="space-y-2 text-sm font-medium text-slate-700">
-                    Discount (₹)
+                    Additional discount (₹)
                     <input
                       name="discount"
                       type="number"
@@ -1149,7 +1647,12 @@ export default function SalesClient({
 
                   <label className="space-y-2 text-sm font-medium text-slate-700">
                     Payment method
-                    <select name="paymentMethod" className={input}>
+                    <select
+                      name="paymentMethod"
+                      value={paymentMethod}
+                      onChange={(event) => setPaymentMethod(event.target.value)}
+                      className={input}
+                    >
                       <option value="">Select method</option>
                       <option value="Cash">Cash</option>
                       <option value="UPI">UPI</option>
@@ -1167,6 +1670,8 @@ export default function SalesClient({
                       name="notes"
                       rows={2}
                       maxLength={1000}
+                      value={invoiceNotes}
+                      onChange={(event) => setInvoiceNotes(event.target.value)}
                       className={input}
                       placeholder="Optional invoice notes"
                     />
@@ -1174,77 +1679,350 @@ export default function SalesClient({
                 </div>
               </section>
 
-              {/* Invoice summary */}
-              <section className="rounded-2xl bg-slate-950 p-4 text-white">
-                <div className="flex justify-between text-sm text-slate-300">
-                  <span>Subtotal</span>
-                  <span>{inr(subtotal)}</span>
-                </div>
-
-                <div className="mt-2 flex justify-between text-sm text-slate-300">
-                  <span>Discount</span>
-                  <span>− {inr(safeDiscount)}</span>
-                </div>
-
-                <div className="mt-3 flex justify-between border-t border-white/10 pt-3 text-lg font-semibold">
-                  <span>Grand total</span>
-                  <span>{inr(total)}</span>
-                </div>
-
-                <div className="mt-2 flex justify-between text-sm text-slate-300">
-                  <span>Amount received</span>
-                  <span>{inr(paid)}</span>
-                </div>
-
-                <div className="mt-2 flex justify-between text-sm font-semibold text-amber-300">
-                  <span>Balance due</span>
-                  <span>{inr(balance)}</span>
-                </div>
-              </section>
-
               {warehouses.length === 0 && (
-                <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
+                <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-400/10 dark:text-amber-200">
                   Create an active warehouse before recording sales.
                 </p>
               )}
 
               {catalogue.length === 0 && (
-                <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
+                <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-400/10 dark:text-amber-200">
                   No wire catalogue sizes are available. Add catalogue
                   sizes before recording a sale.
                 </p>
               )}
 
               {buyerType === "SUPPLIER" && suppliers.length === 0 && (
-                <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
+                <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-400/10 dark:text-amber-200">
                   No active suppliers are available.
                 </p>
               )}
 
-              {/* Actions */}
-              <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                <button
-                  type="button"
-                  onClick={() => setModal(false)}
-                  className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
+            </div>
 
-                <button
-                  type="submit"
-                  disabled={
-                    !canSubmit ||
-                    catalogue.length === 0 ||
-                    (buyerType === "SUPPLIER" && suppliers.length === 0)
-                  }
-                  className="rounded-xl bg-indigo-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  Create invoice & deduct stock
-                </button>
+            <aside className="order-1 min-w-0 xl:sticky xl:top-24 xl:order-2">
+              <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl shadow-slate-900/5 dark:border-white/10 dark:bg-slate-900/95 dark:shadow-black/20">
+                <div className="relative overflow-hidden bg-gradient-to-br from-indigo-700 via-indigo-600 to-violet-600 p-5 text-white">
+                  <div aria-hidden="true" className="pointer-events-none absolute -right-8 -top-12 h-36 w-36 rounded-full bg-white/10 blur-2xl" />
+                  <div className="relative flex items-start justify-between gap-4">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex min-w-0 items-start gap-2.5">
+                        <ReceiptText
+                          size={17}
+                          className="mt-0.5 shrink-0 text-white/80"
+                        />
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="break-words text-[11px] font-bold uppercase tracking-[0.16em] text-white">
+                            {companyProfile?.companyName ||
+                              "Company profile not configured"}
+                          </p>
+                          {companyProfile?.legalName &&
+                            companyProfile.legalName !==
+                              companyProfile.companyName && (
+                              <p className="break-words text-[10px] text-white/80">
+                                {companyProfile.legalName}
+                              </p>
+                            )}
+                          {companyProfileAddress && (
+                            <p className="max-w-64 break-words text-[10px] leading-4 text-white/80">
+                              {companyProfileAddress}
+                            </p>
+                          )}
+                          {companyProfile?.gstin && (
+                            <p className="break-words text-[10px] text-white/80">
+                              GSTIN {companyProfile.gstin}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <h2 className="mt-4 text-xl font-bold tracking-tight">
+                        Invoice preview
+                      </h2>
+                      <p className="mt-1 text-xs text-white/75">
+                        Review the bill before saving
+                      </p>
+                    </div>
+                    <span className="shrink-0 rounded-full border border-white/25 bg-white/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider">
+                      Draft
+                    </span>
+                  </div>
+                  <div className="relative mt-5 flex items-center justify-between border-t border-white/20 pt-3 text-xs">
+                    <span className="text-white/75">Invoice number</span>
+                    <span className="font-semibold">Generated on save</span>
+                  </div>
+                </div>
+
+                <div className="space-y-5 p-4 sm:p-5">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="min-w-0 rounded-xl border border-slate-100 bg-slate-50/80 p-3 dark:border-white/5 dark:bg-slate-800/50">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                        Bill to
+                      </p>
+                      <div className="mt-1.5 flex items-start gap-2">
+                        <UserRound
+                          size={15}
+                          className="mt-0.5 shrink-0 text-indigo-500"
+                        />
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="break-words text-xs font-semibold text-slate-900 dark:text-white">
+                            {previewBuyerName}
+                          </p>
+                          {previewBuyerContact && (
+                            <p className="break-words text-[10px] text-slate-500 dark:text-slate-400">
+                              {previewBuyerContact}
+                            </p>
+                          )}
+                          {previewBuyerAddress && (
+                            <p className="break-words text-[10px] leading-4 text-slate-500 dark:text-slate-400">
+                              {previewBuyerAddress}
+                            </p>
+                          )}
+                          {billToGstin && (
+                            <p className="break-words text-[10px] text-slate-500 dark:text-slate-400">
+                              GSTIN {billToGstin}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="min-w-0 rounded-xl border border-slate-100 bg-slate-50/80 p-3 dark:border-white/5 dark:bg-slate-800/50">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                        Consignee / ship to
+                      </p>
+                      <div className="mt-1.5 flex items-start gap-2">
+                        <MapPin
+                          size={15}
+                          className="mt-0.5 shrink-0 text-indigo-500"
+                        />
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="break-words text-xs font-semibold text-slate-900 dark:text-white">
+                            {previewShipToName}
+                          </p>
+                          <p className="break-words text-[10px] leading-4 text-slate-500 dark:text-slate-400">
+                            {previewShipToAddress ||
+                              (buyerType === "WALK_IN"
+                                ? "No delivery address provided"
+                                : "Same as bill-to address")}
+                          </p>
+                          {previewShipToGstin && (
+                            <p className="break-words text-[10px] text-slate-500 dark:text-slate-400">
+                              GSTIN {previewShipToGstin}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 rounded-xl bg-indigo-50/80 px-3 py-2.5 text-xs dark:bg-indigo-400/10 sm:col-span-2">
+                      <span className="font-medium text-indigo-700 dark:text-indigo-300">
+                        Invoice date
+                      </span>
+                      <span className="font-semibold text-indigo-950 dark:text-indigo-100">
+                        {new Date().toLocaleDateString("en-IN", {
+                          day: "2-digit",
+                          month: "short",
+                          year: "numeric",
+                        })}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2.5 text-xs dark:bg-slate-800/80">
+                    <MapPin size={15} className="shrink-0 text-indigo-500" />
+                    <span className="text-slate-500 dark:text-slate-400">Warehouse</span>
+                    <span className="ml-auto truncate font-semibold text-slate-800 dark:text-slate-100">{selectedWarehouse?.name || "Select warehouse"}</span>
+                  </div>
+
+                  <div>
+                    <div className="mb-2 flex items-center justify-between">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Items</h3>
+                      <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-400/10 dark:text-indigo-300">{lines.length}</span>
+                    </div>
+                    <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
+                      {previewLines.map((line, index) => {
+                        const taxLine = taxPreview.lines[index];
+                        return (
+                          <div key={line.id} className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 dark:border-white/5 dark:bg-slate-800/60">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className={`text-xs font-semibold ${line.selected ? "text-slate-800 dark:text-slate-100" : "text-slate-400 dark:text-slate-500"}`}>{line.selected ? line.label : `Item ${index + 1} · ${line.label}`}</p>
+                                <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">{fmt(line.quantity)} m × {inr(line.rate)}{line.selected ? ` · ${fmt(line.available)} m available` : ""}</p>
+                                {line.selected && (
+                                  <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                                    HSN/SAC {line.hsnCode || "—"}
+                                  </p>
+                                )}
+                              </div>
+                              <p className="shrink-0 text-xs font-bold text-slate-900 dark:text-white">{inr(line.amount)}</p>
+                            </div>
+                            {line.selected && taxLine && (
+                              <div className="mt-2 space-y-1 border-t border-slate-200 pt-2 text-[10px] dark:border-white/10">
+                                {taxKind === "INTER" && taxLine.igstAmount > 0 && (
+                                  <div className="flex justify-between gap-3 text-slate-600 dark:text-slate-300">
+                                    <span>IGST OUTPUT@{taxLine.igstRate}%</span>
+                                    <span>{inr(taxLine.igstAmount)}</span>
+                                  </div>
+                                )}
+                                {taxKind === "INTRA" && taxLine.sgstAmount > 0 && (
+                                  <div className="flex justify-between gap-3 text-slate-600 dark:text-slate-300">
+                                    <span>SGST OUTPUT@{taxLine.sgstRate}%</span>
+                                    <span>{inr(taxLine.sgstAmount)}</span>
+                                  </div>
+                                )}
+                                {taxKind === "INTRA" && taxLine.cgstAmount > 0 && (
+                                  <div className="flex justify-between gap-3 text-slate-600 dark:text-slate-300">
+                                    <span>CGST OUTPUT@{taxLine.cgstRate}%</span>
+                                    <span>{inr(taxLine.cgstAmount)}</span>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 border-t border-dashed border-slate-200 pt-4 text-xs dark:border-white/10">
+                    <div className="flex justify-between text-slate-500 dark:text-slate-400"><span>Subtotal</span><span>{inr(subtotal)}</span></div>
+                    {safeDiscount > 0 && (
+                      <div className="flex justify-between text-slate-500 dark:text-slate-400"><span>Additional discount</span><span>− {inr(safeDiscount)}</span></div>
+                    )}
+                    {safeTradeInCredit > 0 && (
+                      <div className="flex justify-between text-indigo-700 dark:text-indigo-300"><span>Old cable trade-in credit</span><span>− {inr(safeTradeInCredit)}</span></div>
+                    )}
+                    {hasConfiguredTaxRates && taxKind === "INTER" ? (
+                      <div className="flex justify-between text-slate-500 dark:text-slate-400">
+                        <span>IGST ({igstRate.toFixed(2)}%)</span>
+                        <span>{inr(taxPreview.taxAmount)}</span>
+                      </div>
+                    ) : hasConfiguredTaxRates && taxKind === "INTRA" ? (
+                      <>
+                        <div className="flex justify-between text-slate-500 dark:text-slate-400">
+                          <span>CGST ({cgstRate.toFixed(2)}%)</span>
+                          <span>
+                            {inr(
+                              taxPreview.lines.reduce(
+                                (sum, line) => sum + line.cgstAmount,
+                                0,
+                              ),
+                            )}
+                          </span>
+                        </div>
+                        <div className="flex justify-between text-slate-500 dark:text-slate-400">
+                          <span>SGST ({sgstRate.toFixed(2)}%)</span>
+                          <span>
+                            {inr(
+                              taxPreview.lines.reduce(
+                                (sum, line) => sum + line.sgstAmount,
+                                0,
+                              ),
+                            )}
+                          </span>
+                        </div>
+                      </>
+                    ) : null}
+                    <div className="flex justify-between border-t border-slate-100 pt-3 text-base font-bold text-slate-900 dark:border-white/10 dark:text-white"><span>Total</span><span>{inr(total)}</span></div>
+                    <div className="flex justify-between text-slate-500 dark:text-slate-400"><span>Received{paymentMethod ? ` · ${paymentMethod}` : ""}</span><span>{inr(paid)}</span></div>
+                    <div className="flex justify-between font-semibold text-amber-700 dark:text-amber-300"><span>Balance due</span><span>{inr(balance)}</span></div>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs dark:border-white/10 dark:bg-slate-800/70">
+                    <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                      Amount Chargeable (in words)
+                    </p>
+                    <p className="mt-1 font-semibold text-slate-800 dark:text-slate-100">
+                      {amountInWords(total)}
+                    </p>
+                    <p className="mt-1 text-right text-[10px] text-slate-500 dark:text-slate-400">
+                      E. &amp; O.E.
+                    </p>
+                  </div>
+                  {taxPreview.taxAmount > 0 && (
+                    <div className="rounded-xl border border-slate-100 p-3 text-xs dark:border-white/10">
+                      <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                        Tax Amount (in words)
+                      </p>
+                      <p className="mt-1 font-semibold text-slate-800 dark:text-slate-100">
+                        {amountInWords(taxPreview.taxAmount)}
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="rounded-xl border border-slate-100 p-3 dark:border-white/10">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Declaration
+                    </p>
+                    <p className="mt-1 text-xs leading-5 text-slate-700 dark:text-slate-300">
+                      {companyProfile?.declaration?.trim() || defaultInvoiceDeclaration}
+                    </p>
+                  </div>
+
+                  {taxConfigurationInvalid && (
+                    <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs leading-5 text-amber-800">
+                      Configure company GSTIN/state, the applicable independent tax rate, buyer or delivery state, and an HSN/SAC code for every taxable item. Interstate invoices use IGST only; CGST and SGST are not combined.
+                    </p>
+                  )}
+                  {invalidPartyGstin && (
+                    <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs leading-5 text-rose-700">
+                      Enter a valid 15-character buyer or consignee GSTIN.
+                    </p>
+                  )}
+
+                  <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2.5 dark:bg-slate-800/80">
+                    <span className="text-xs text-slate-500 dark:text-slate-400">Payment status</span>
+                    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                      previewPaymentStatus === "PAID"
+                        ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-300"
+                        : previewPaymentStatus === "PARTIAL"
+                          ? "bg-amber-100 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300"
+                          : "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200"
+                    }`}>
+                      {previewPaymentStatus === "PAID" && <Check size={12} />}
+                      {previewPaymentStatus}
+                    </span>
+                  </div>
+
+                  {invoiceNotes.trim() && (
+                    <div className="rounded-xl border border-indigo-100 bg-indigo-50/70 p-3 dark:border-indigo-400/15 dark:bg-indigo-400/10">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">Invoice note</p>
+                      <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-xs text-slate-600 dark:text-slate-300">{invoiceNotes}</p>
+                    </div>
+                  )}
+
+                  {lineHasInsufficientStock && (
+                    <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs leading-5 text-rose-700 dark:border-rose-400/20 dark:bg-rose-400/10 dark:text-rose-200">
+                      One or more quantities exceed the selected warehouse stock. Adjust the quantity or choose another warehouse.
+                    </p>
+                  )}
+
+                  <div className="space-y-2 border-t border-slate-100 pt-4 dark:border-white/10">
+                    <button
+                      type="submit"
+                      disabled={
+                        !canSubmit ||
+                        catalogue.length === 0 ||
+                        (buyerType === "SUPPLIER" && suppliers.length === 0)
+                      }
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-indigo-600/20 transition hover:-translate-y-0.5 hover:bg-indigo-700 hover:shadow-indigo-600/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0"
+                    >
+                      <ClipboardList size={17} />
+                      Create invoice & deduct stock
+                    </button>
+                    <Link
+                      href="/admin/sales"
+                      className="flex w-full items-center justify-center rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-white/10 dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      Cancel
+                    </Link>
+                    <p className="flex items-start gap-2 px-1 pt-1 text-[10px] leading-4 text-slate-400 dark:text-slate-500">
+                      <Wallet size={13} className="mt-0.5 shrink-0" />
+                      Stock is deducted from the selected warehouse after the invoice is saved.
+                    </p>
+                  </div>
+                </div>
               </div>
-            </form>
-          </div>
+            </aside>
+          </DashboardActionForm>
         </div>
       )}
     </div>

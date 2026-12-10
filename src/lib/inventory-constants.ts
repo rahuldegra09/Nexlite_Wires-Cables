@@ -1,0 +1,2 @@
+export const LOW_STOCK_THRESHOLD_METERS = 10;
+

@@ -7,8 +7,10 @@ import { redirect } from "next/navigation";
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { normalizeGstin } from "@/lib/gstin";
+import { requirePermission } from "@/lib/permissions";
 
-async function requireSession() {
+async function requireSession(permission: string) {
   const session = await auth.api.getSession({
     headers: await headers(),
   });
@@ -17,6 +19,7 @@ async function requireSession() {
     throw new Error("Unauthorized. Please log in.");
   }
 
+  await requirePermission(permission);
   return session;
 }
 
@@ -25,6 +28,7 @@ function readSupplierForm(formData: FormData) {
   const contactPerson = String(formData.get("contactPerson") || "").trim();
   const phone = String(formData.get("phone") || "").trim();
   const email = String(formData.get("email") || "").trim().toLowerCase();
+  const gstin = normalizeGstin(String(formData.get("gstin") || ""));
   const imageUrl = String(formData.get("imageUrl") || "").trim();
   const address = String(formData.get("address") || "").trim();
   const city = String(formData.get("city") || "").trim();
@@ -52,6 +56,10 @@ function readSupplierForm(formData: FormData) {
     throw new Error("Please enter a valid email address.");
   }
 
+  if (postalCode && !/^\d{6}$/.test(postalCode)) {
+    throw new Error("Please enter a valid 6-digit Indian postal code.");
+  }
+
   if (imageUrl) {
     try {
       const url = new URL(imageUrl);
@@ -69,6 +77,7 @@ function readSupplierForm(formData: FormData) {
     contactPerson: contactPerson || null,
     phone: phone || null,
     email: email || null,
+    gstin,
     imageUrl: imageUrl || null,
     address: address || null,
     city: city || null,
@@ -94,7 +103,7 @@ async function validateMaterialIds(materialIds: string[]) {
 }
 
 export async function createSupplier(formData: FormData) {
-  await requireSession();
+  await requireSession("suppliers.create");
 
   const data = readSupplierForm(formData);
 
@@ -132,7 +141,7 @@ export async function createSupplier(formData: FormData) {
 }
 
 export async function updateSupplier(formData: FormData) {
-  await requireSession();
+  await requireSession("suppliers.edit");
 
   const id = String(formData.get("id") || "").trim();
 
@@ -178,7 +187,7 @@ export async function updateSupplier(formData: FormData) {
 }
 
 export async function toggleSupplierStatus(formData: FormData) {
-  await requireSession();
+  await requireSession("suppliers.edit");
 
   const id = String(formData.get("id") || "").trim();
   const status = String(formData.get("status") || "").trim();
@@ -199,7 +208,7 @@ export async function toggleSupplierStatus(formData: FormData) {
 }
 
 export async function deleteSupplier(formData: FormData) {
-  await requireSession();
+  await requireSession("suppliers.delete");
 
   const id = String(formData.get("id") || "").trim();
 

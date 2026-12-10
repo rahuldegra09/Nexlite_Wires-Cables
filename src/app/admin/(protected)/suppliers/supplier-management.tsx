@@ -12,8 +12,6 @@ import {
   X,
   MapPin,
   Package,
-  Plus,
-  Upload,
   Save,
   User,
   Phone,
@@ -21,6 +19,8 @@ import {
   ImageIcon,
   Hash,
 } from "lucide-react";
+import IndiaLocationFields from "@/components/forms/india-location-fields";
+import { DashboardActionForm } from "@/components/admin/dashboard-action-feedback";
 type Material = {
   id: string;
   name: string;
@@ -32,6 +32,7 @@ type SupplierRecord = {
   contactPerson: string | null;
   phone: string | null;
   email: string | null;
+  gstin: string | null;
   imageUrl: string | null;
   address: string | null;
   city: string | null;
@@ -181,6 +182,7 @@ export default function SupplierManagement({
         (supplier.contactPerson || "").toLowerCase().includes(query) ||
         (supplier.phone || "").toLowerCase().includes(query) ||
         (supplier.email || "").toLowerCase().includes(query) ||
+        (supplier.gstin || "").toLowerCase().includes(query) ||
         (supplier.city || "").toLowerCase().includes(query);
 
       const matchesStatus =
@@ -222,28 +224,28 @@ export default function SupplierManagement({
 
       {/* Summary cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-          <p className="text-sm text-gray-500">Total Suppliers</p>
-          <p className="mt-2 text-3xl font-semibold text-gray-900">
+        <div className="rounded-2xl border border-indigo-500 bg-gradient-to-br from-indigo-600 to-indigo-800 p-5 text-white shadow-sm">
+          <p className="text-sm text-white">Total Suppliers</p>
+          <p className="mt-2 text-3xl font-semibold text-white">
             {suppliers.length}
           </p>
-          <p className="mt-1 text-xs text-gray-500">All registered suppliers</p>
+          <p className="mt-1 text-xs text-white">All registered suppliers</p>
         </div>
 
-        <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-          <p className="text-sm text-gray-500">Active Suppliers</p>
-          <p className="mt-2 text-3xl font-semibold text-emerald-600">
+        <div className="rounded-2xl border border-emerald-500 bg-gradient-to-br from-emerald-600 to-emerald-800 p-5 text-white shadow-sm">
+          <p className="text-sm text-white">Active Suppliers</p>
+          <p className="mt-2 text-3xl font-semibold text-white">
             {activeCount}
           </p>
-          <p className="mt-1 text-xs text-gray-500">Available for purchasing</p>
+          <p className="mt-1 text-xs text-white">Available for purchasing</p>
         </div>
 
-        <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-          <p className="text-sm text-gray-500">Inactive Suppliers</p>
-          <p className="mt-2 text-3xl font-semibold text-gray-700">
+        <div className="rounded-2xl border border-rose-500 bg-gradient-to-br from-rose-600 to-rose-800 p-5 text-white shadow-sm">
+          <p className="text-sm text-white">Inactive Suppliers</p>
+          <p className="mt-2 text-3xl font-semibold text-white">
             {inactiveCount}
           </p>
-          <p className="mt-1 text-xs text-gray-500">Currently unavailable</p>
+          <p className="mt-1 text-xs text-white">Currently unavailable</p>
         </div>
       </div>
 
@@ -309,7 +311,7 @@ export default function SupplierManagement({
       </div>
 
       {/* Form */}
-      <form
+      <DashboardActionForm
         action={createSupplier}
         className="max-h-[72vh] overflow-y-auto"
       >
@@ -327,7 +329,7 @@ export default function SupplierManagement({
                   Basic Information
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Enter the supplier's business details.
+                  Enter the supplier&apos;s business details.
                 </p>
               </div>
             </div>
@@ -399,10 +401,23 @@ export default function SupplierManagement({
                   <input
                     name="email"
                     type="email"
-                    placeholder="supplier@example.com"
+                    placeholder="Supplier email address"
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-11 pr-4 text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="mb-2 block text-sm font-medium text-slate-700">
+                  GSTIN
+                </label>
+                <input
+                  name="gstin"
+                  maxLength={15}
+                  autoCapitalize="characters"
+                  placeholder="15-character GSTIN"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm uppercase outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+                />
               </div>
 
               {/* Image URL */}
@@ -417,7 +432,7 @@ export default function SupplierManagement({
                   <input
                     name="imageUrl"
                     type="url"
-                    placeholder="https://example.com/logo.png"
+                    placeholder="Paste a public HTTPS image URL"
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-11 pr-4 text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
                   />
                 </div>
@@ -463,37 +478,7 @@ export default function SupplierManagement({
                 </div>
               </div>
 
-              <div>
-                <label className="mb-2 block text-sm font-medium text-slate-700">
-                  City
-                </label>
-
-                <div className="relative">
-                  <MapPin className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-
-                  <input
-                    name="city"
-                    placeholder="Jaipur"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-11 pr-4 text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-2 block text-sm font-medium text-slate-700">
-                  State
-                </label>
-
-                <div className="relative">
-                  <MapPin className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-
-                  <input
-                    name="state"
-                    placeholder="Rajasthan"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-11 pr-4 text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
-                  />
-                </div>
-              </div>
+              <IndiaLocationFields />
 
               <div>
                 <label className="mb-2 block text-sm font-medium text-slate-700">
@@ -537,7 +522,7 @@ export default function SupplierManagement({
         </div>
 
         {/* Footer */}
-        <div className="sticky bottom-0 flex flex-col-reverse gap-3 border-t border-slate-100 bg-white/95 px-6 py-5 backdrop-blur sm:flex-row sm:justify-end sm:px-8">
+        <div className="sticky bottom-0 flex flex-col-reverse gap-3 border-t border-slate-100 bg-white/95 px-6 py-5 backdrop-blur sm:flex-row sm:justify-end sm:px-8 dark:border-slate-800 dark:bg-slate-950/95">
           <button
             type="button"
             onClick={() => setShowAddForm(false)}
@@ -554,7 +539,7 @@ export default function SupplierManagement({
             Save Supplier
           </button>
         </div>
-      </form>
+      </DashboardActionForm>
     </div>
   </div>
 )}
@@ -634,7 +619,7 @@ export default function SupplierManagement({
                           {supplier.name}
                         </p>
                         <p className="mt-1 text-xs text-gray-500">
-                          {supplier.email || "No email provided"}
+                          {supplier.gstin || supplier.email || "No GSTIN or email"}
                         </p>
                       </div>
                     </div>
@@ -646,6 +631,7 @@ export default function SupplierManagement({
                     </p>
                     <p className="mt-1 text-xs text-gray-500">
                       {supplier.phone || "No mobile number"}
+                      {supplier.gstin ? ` · GSTIN ${supplier.gstin}` : ""}
                     </p>
                   </td>
 
@@ -698,7 +684,7 @@ export default function SupplierManagement({
 
                   <td className="px-5 py-4">
                     <div className="flex justify-end gap-2">
-                      <form action={toggleSupplierStatus}>
+                      <DashboardActionForm action={toggleSupplierStatus}>
                         <input type="hidden" name="id" value={supplier.id} />
                         <input
                           type="hidden"
@@ -716,7 +702,7 @@ export default function SupplierManagement({
                             ? "Deactivate"
                             : "Activate"}
                         </button>
-                      </form>
+                      </DashboardActionForm>
 
                       <details className="relative">
                         <summary className="cursor-pointer list-none rounded-lg bg-indigo-50 px-3 py-2 text-xs font-medium text-indigo-700 hover:bg-indigo-100">
@@ -747,7 +733,7 @@ export default function SupplierManagement({
                               </button>
                             </div>
 
-                            <form action={updateSupplier} className="space-y-5">
+                            <DashboardActionForm action={updateSupplier} className="space-y-5">
                               <input
                                 type="hidden"
                                 name="id"
@@ -790,21 +776,9 @@ export default function SupplierManagement({
                                 />
 
                                 <Field
-                                  label="Postal Code"
-                                  name="postalCode"
-                                  defaultValue={supplier.postalCode}
-                                />
-
-                                <Field
-                                  label="City"
-                                  name="city"
-                                  defaultValue={supplier.city}
-                                />
-
-                                <Field
-                                  label="State"
-                                  name="state"
-                                  defaultValue={supplier.state}
+                                  label="GSTIN"
+                                  name="gstin"
+                                  defaultValue={supplier.gstin}
                                 />
 
                                 <div className="md:col-span-2">
@@ -814,6 +788,17 @@ export default function SupplierManagement({
                                     defaultValue={supplier.address}
                                   />
                                 </div>
+
+                                <IndiaLocationFields
+                                  defaultCity={supplier.city}
+                                  defaultState={supplier.state}
+                                />
+
+                                <Field
+                                  label="Postal Code"
+                                  name="postalCode"
+                                  defaultValue={supplier.postalCode}
+                                />
                               </div>
 
                               <MaterialCheckboxes
@@ -843,12 +828,12 @@ export default function SupplierManagement({
                                   Save Changes
                                 </button>
                               </div>
-                            </form>
+                            </DashboardActionForm>
                           </div>
                         </div>
                       </details>
 
-                      <form
+                      <DashboardActionForm
                         action={deleteSupplier}
                         onSubmit={(event) => {
                           if (
@@ -868,7 +853,7 @@ export default function SupplierManagement({
                         >
                           Delete
                         </button>
-                      </form>
+                      </DashboardActionForm>
                     </div>
                   </td>
                 </tr>

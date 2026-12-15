@@ -30,7 +30,7 @@ type PaymentDocument = {
   payments: PaymentHistoryEntry[];
 };
 
-function PaymentRegisterSkeleton() {
+export function PaymentRegisterSkeleton() {
   return (
     <div className="animate-pulse space-y-6">
       <div className="h-24 rounded-2xl bg-slate-200" />
@@ -144,8 +144,8 @@ async function loadPurchaseRegister() {
       id: true,
       purchaseDate: true,
       referenceNumber: true,
-      vendorNameSnapshot: true,
-      purchaseParty: { select: { name: true } },
+      supplierNameSnapshot: true,
+      supplier: { select: { name: true } },
       subtotal: true,
       amountPaid: true,
       paymentStatus: true,
@@ -161,7 +161,7 @@ async function loadPurchaseRegister() {
 
   for (const purchase of purchases) {
     const partyName =
-      purchase.vendorNameSnapshot ?? purchase.purchaseParty?.name ?? "Unknown party";
+      purchase.supplierNameSnapshot ?? purchase.supplier?.name ?? "Unknown party";
     const documentNumber =
       purchase.referenceNumber || `PUR-${purchase.id.slice(-6).toUpperCase()}`;
     const paidCents = cents(purchase.amountPaid);
@@ -227,7 +227,13 @@ async function loadPurchaseRegister() {
   return { documents, history };
 }
 
-async function PaymentRegisterData({ kind }: { kind: PaymentKind }) {
+async function PaymentRegisterData({
+  kind,
+  initialDocumentId,
+}: {
+  kind: PaymentKind;
+  initialDocumentId?: string;
+}) {
   const { documents, history } =
     kind === "sales" ? await loadSalesRegister() : await loadPurchaseRegister();
 
@@ -250,6 +256,7 @@ async function PaymentRegisterData({ kind }: { kind: PaymentKind }) {
       kind={kind}
       documents={openDocuments}
       recentPayments={recentPayments}
+      initialDocumentId={initialDocumentId}
       summary={{
         outstanding: openDocuments.reduce((sum, document) => sum + document.due, 0),
         openCount: openDocuments.length,
@@ -259,10 +266,16 @@ async function PaymentRegisterData({ kind }: { kind: PaymentKind }) {
   );
 }
 
-export default function PaymentRegisterPage({ kind }: { kind: PaymentKind }) {
+export default function PaymentRegisterPage({
+  kind,
+  initialDocumentId,
+}: {
+  kind: PaymentKind;
+  initialDocumentId?: string;
+}) {
   return (
     <Suspense fallback={<PaymentRegisterSkeleton />}>
-      <PaymentRegisterData kind={kind} />
+      <PaymentRegisterData kind={kind} initialDocumentId={initialDocumentId} />
     </Suspense>
   );
 }

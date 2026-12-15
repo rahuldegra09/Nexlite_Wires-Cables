@@ -39,7 +39,7 @@ async function InventoryContent({
       orderBy: [{ configuration: { category: { material: { sortOrder: "asc" } } } }, { sortOrder: "asc" }],
       include: { configuration: { include: { category: { include: { material: true } } } } },
     }),
-    prisma.warehouse.findMany({ where: { status: "ACTIVE" }, orderBy: { name: "asc" } }),
+    prisma.warehouse.findMany({ where: { status: "ACTIVE" }, orderBy: [{ name: "asc" }, { id: "asc" }] }),
     prisma.supplier.findMany({ where: { status: "ACTIVE" }, orderBy: { name: "asc" } }),
     prisma.stockMovement.findMany({
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],

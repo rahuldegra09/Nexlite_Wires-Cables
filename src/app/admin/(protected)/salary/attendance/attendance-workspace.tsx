@@ -32,6 +32,7 @@ type AttendanceEmployee = {
   payType: string;
   monthlySalary: number | null;
   dailyRate: number | null;
+  standardHoursPerDay: number;
   overtimeHourlyRate: number;
   weeklyOffDay: string;
   status: string;
@@ -40,6 +41,7 @@ type AttendanceEmployee = {
 type AttendanceRow = {
   employee: AttendanceEmployee;
   status: string;
+  workedHours: string;
   overtimeHours: number;
   notes: string;
 };
@@ -48,6 +50,8 @@ type AttendanceHistoryRow = {
   id: string;
   date: string;
   status: string;
+  workedHours: number | null;
+  standardHoursPerDay: number | null;
   overtimeHours: number;
   overtimeRate: number;
   overtimeAmount: number;
@@ -204,7 +208,9 @@ export default function AttendanceWorkspace({
 
   function updateRow(
     employeeId: string,
-    changes: Partial<Pick<AttendanceRow, "status" | "overtimeHours" | "notes">>,
+    changes: Partial<
+      Pick<AttendanceRow, "status" | "workedHours" | "overtimeHours" | "notes">
+    >,
   ) {
     setRows((current) =>
       current.map((row) =>
@@ -233,6 +239,7 @@ export default function AttendanceWorkspace({
           rows.map((row) => ({
             employeeId: row.employee.id,
             status: row.status,
+            workedHours: row.workedHours,
             overtimeHours: String(row.overtimeHours || 0),
             notes: row.notes,
           })),
@@ -263,8 +270,8 @@ export default function AttendanceWorkspace({
               Daily attendance
             </h1>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-300">
-              Mark each employee for the day and record overtime hours. Attendance
-              and overtime flow into the monthly salary statement. Use Attendance
+              Review attendance, record total hours when they differ,
+              and track overtime. Attendance and overtime flow into the monthly salary statement. Use Attendance
               history to find any employee&apos;s saved records by month.
             </p>
           </div>
@@ -365,7 +372,10 @@ export default function AttendanceWorkspace({
           <div>
             <h2 className="text-lg font-bold text-slate-900">Attendance book</h2>
             <p className="mt-1 text-sm text-slate-500">
-              Select a status for every employee. Overtime is calculated at the employee’s saved hourly rate.
+              {day === initialDate
+                ? "Today starts with scheduled employees set to their standard workday / Present for review. Enter actual hours to apply each employee’s full-day, half-day, and overtime thresholds."
+                : "Select attendance status or enter total hours to apply each employee’s full-day, half-day, and overtime thresholds."}{" "}
+              Saved overtime uses the employee’s hourly rate.
             </p>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row">
@@ -446,12 +456,12 @@ export default function AttendanceWorkspace({
               <p className="mt-1 text-sm text-slate-500">Choose another status or search term.</p>
             </div>
           ) : (
-          <div className="grid gap-3 p-4 sm:p-5">
+          <div           className="grid gap-3 p-4 sm:p-5">
             {filteredRows.map((row, index) => (
               <article
                 key={row.employee.id}
                 style={{ animationDelay: `${Math.min(index, 8) * 40}ms` }}
-                className="grid gap-4 rounded-2xl border border-slate-200 bg-gradient-to-br from-white to-cyan-50/25 p-4 shadow-sm transition duration-300 hover:-translate-y-0.5 hover:border-cyan-200 hover:shadow-md motion-safe:animate-[dashboard-enter_360ms_ease-out_both] dark:border-slate-700 dark:bg-none dark:bg-slate-900 dark:hover:border-cyan-800 sm:p-5 lg:grid-cols-[minmax(220px,1fr)_190px_150px_minmax(160px,1fr)] lg:items-center"
+                className="grid gap-4 rounded-2xl border border-slate-200 bg-gradient-to-br from-white to-cyan-50/25 p-4 shadow-sm transition duration-300 hover:-translate-y-0.5 hover:border-cyan-200 hover:shadow-md motion-safe:animate-[dashboard-enter_360ms_ease-out_both] dark:border-slate-700 dark:bg-none dark:bg-slate-900 dark:hover:border-cyan-800 sm:p-5 lg:grid-cols-[minmax(220px,1fr)_165px_130px_130px_minmax(160px,1fr)] lg:items-center"
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <EmployeeAvatar employee={row.employee} />
@@ -479,9 +489,16 @@ export default function AttendanceWorkspace({
                   <select
                     value={row.status}
                     aria-required="true"
-                    onChange={(event) =>
-                      updateRow(row.employee.id, { status: event.target.value })
-                    }
+                    onChange={(event) => {
+                      const status = event.target.value;
+                      updateRow(row.employee.id, {
+                        status,
+                        workedHours: "",
+                        ...(["ABSENT", "OFF", "PAID_LEAVE", "UNPAID_LEAVE"].includes(status)
+                          ? { overtimeHours: 0 }
+                          : {}),
+                      });
+                    }}
                     className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 outline-none transition focus:border-cyan-400 focus:ring-4 focus:ring-cyan-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:ring-cyan-950"
                   >
                     {ATTENDANCE_STATUSES.map((status) => (
@@ -493,7 +510,49 @@ export default function AttendanceWorkspace({
                 </label>
 
                 <label className="block text-xs font-semibold text-slate-600">
-                  Extra hours
+                  Hours worked
+                  <input
+                    type="number"
+                    min="0"
+                    max="24"
+                    step="0.25"
+                    value={row.workedHours}
+                    onChange={(event) => {
+                      const workedHours = event.target.value;
+                      if (!workedHours) {
+                        updateRow(row.employee.id, {
+                          workedHours,
+                          overtimeHours: 0,
+                        });
+                        return;
+                      }
+                      const hours = Number(workedHours);
+                      updateRow(row.employee.id, {
+                        workedHours,
+                        status:
+                          hours >= row.employee.standardHoursPerDay
+                            ? "PRESENT"
+                            : hours >= row.employee.standardHoursPerDay / 2
+                              ? "HALF_DAY"
+                              : "ABSENT",
+                        overtimeHours: Math.max(
+                          0,
+                          hours - row.employee.standardHoursPerDay,
+                        ),
+                      });
+                    }}
+                    disabled={["PAID_LEAVE", "UNPAID_LEAVE"].includes(row.status)}
+                    className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 outline-none transition focus:border-cyan-400 focus:ring-4 focus:ring-cyan-100 disabled:bg-slate-50 disabled:text-slate-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:disabled:bg-slate-800 dark:disabled:text-slate-500 dark:focus:ring-cyan-950"
+                  />
+                  <span className="mt-1 block text-[10px] font-normal text-slate-400">
+                    {row.employee.standardHoursPerDay}h full ·{" "}
+                    {row.employee.standardHoursPerDay / 2}h half · OT after{" "}
+                    {row.employee.standardHoursPerDay}
+                  </span>
+                </label>
+
+                <label className="block text-xs font-semibold text-slate-600">
+                  {row.workedHours ? "Overtime (auto)" : "Extra hours"}
                   <input
                     type="number"
                     min="0"
@@ -505,8 +564,9 @@ export default function AttendanceWorkspace({
                         overtimeHours: Number(event.target.value),
                       })
                     }
-                    disabled={!row.status || row.status === "ABSENT" || row.status === "OFF"}
-                    className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 outline-none transition focus:border-cyan-400 focus:ring-4 focus:ring-cyan-100 disabled:bg-slate-50 disabled:text-slate-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:disabled:bg-slate-800 dark:disabled:text-slate-500 dark:focus:ring-cyan-950"
+                    readOnly={Boolean(row.workedHours)}
+                    disabled={!row.status || row.status === "ABSENT" || row.status === "OFF" || ["PAID_LEAVE", "UNPAID_LEAVE"].includes(row.status)}
+                    className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 outline-none transition focus:border-cyan-400 focus:ring-4 focus:ring-cyan-100 read-only:bg-slate-50 disabled:bg-slate-50 disabled:text-slate-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:read-only:bg-slate-800 dark:disabled:bg-slate-800 dark:disabled:text-slate-500 dark:focus:ring-cyan-950"
                   />
                 </label>
 
@@ -699,7 +759,9 @@ function AttendanceHistoryPanel({
                     {attendanceStatusLabel(row.status)}
                   </span>
                 </div>
-                <div className="grid grid-cols-3 gap-2 rounded-xl bg-white/80 p-3 dark:bg-slate-800/80">
+                <div className="grid grid-cols-2 gap-2 rounded-xl bg-white/80 p-3 dark:bg-slate-800/80 sm:grid-cols-5">
+                  <HistoryValue label="Day target" value={row.standardHoursPerDay === null ? "8h" : `${row.standardHoursPerDay}h`} />
+                  <HistoryValue label="Hours worked" value={row.workedHours === null ? "—" : row.workedHours.toFixed(2)} />
                   <HistoryValue label="OT hours" value={row.overtimeHours.toFixed(2)} />
                   <HistoryValue label="OT rate" value={`${money.format(row.overtimeRate)}/hr`} />
                   <HistoryValue label="OT earned" value={money.format(row.overtimeAmount)} />

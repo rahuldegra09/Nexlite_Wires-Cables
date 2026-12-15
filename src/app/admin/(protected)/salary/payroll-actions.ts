@@ -33,14 +33,14 @@ function parseMoney(value: string, label: string, required = false) {
   return cents;
 }
 
-function parseHours(value: string) {
+function parseHours(value: string, label = "Overtime hours") {
   if (!value) return 0;
   if (!/^(?:\d{1,2})(?:\.\d{1,2})?$/.test(value)) {
-    throw new Error("Overtime hours must be a valid number.");
+    throw new Error(`${label} must be a valid number.`);
   }
   const hundredths = Math.round(Number(value) * 100);
   if (hundredths < 0 || hundredths > 2400) {
-    throw new Error("Overtime hours must be between 0 and 24.");
+    throw new Error(`${label} must be between 0 and 24.`);
   }
   return hundredths;
 }
@@ -65,7 +65,7 @@ function storedCents(value: { toString(): string } | null) {
 function storedHours(value: { toString(): string }) {
   const hours = Math.round(Number(value.toString()) * 100);
   if (!Number.isSafeInteger(hours) || hours < 0 || hours > 2400) {
-    throw new Error("Stored overtime hours are invalid.");
+    throw new Error("Stored hours are invalid.");
   }
   return hours;
 }
@@ -97,10 +97,31 @@ function elapsedDaysForMonth(start: Date, end: Date) {
   return end < today ? end : today;
 }
 
-function attendancePaidDays(status: string) {
+function attendancePaidDays(
+  status: string,
+  workedHours: { toString(): string } | null,
+  standardHoursPerDay: { toString(): string } | null,
+) {
+  if (workedHours !== null) {
+    const hoursHundredths = storedHours(workedHours);
+    const targetHundredths =
+      standardHoursPerDay === null ? 800 : storedHours(standardHoursPerDay);
+    if (hoursHundredths >= targetHundredths) return 100;
+    if (hoursHundredths >= targetHundredths / 2) return 50;
+    return 0;
+  }
   if (status === "PRESENT" || status === "PAID_LEAVE") return 100;
   if (status === "HALF_DAY") return 50;
   return 0;
+}
+
+function attendanceStatusForHours(
+  workedHoursHundredths: number,
+  standardHoursHundredths: number,
+) {
+  if (workedHoursHundredths >= standardHoursHundredths) return "PRESENT";
+  if (workedHoursHundredths >= standardHoursHundredths / 2) return "HALF_DAY";
+  return "ABSENT";
 }
 
 function currentEmployeeRateCents(employee: {
@@ -151,6 +172,7 @@ export async function createMonthlyPayroll(month: string) {
             status: true,
             overtimeHours: true,
             overtimeAmount: true,
+            standardHoursPerDaySnapshot: true,
           },
         },
         salaryRecords: {
@@ -173,6 +195,8 @@ export async function createMonthlyPayroll(month: string) {
         employeeId: true,
         date: true,
         status: true,
+        workedHours: true,
+        standardHoursPerDaySnapshot: true,
         overtimeHours: true,
         overtimeAmount: true,
       },
@@ -242,7 +266,13 @@ export async function createMonthlyPayroll(month: string) {
         (row) => row.date >= joiningDate,
       );
       const paidDaysHundredths = rows.reduce(
-        (sum, row) => sum + attendancePaidDays(row.status),
+        (sum, row) =>
+          sum +
+          attendancePaidDays(
+            row.status,
+            row.workedHours,
+            row.standardHoursPerDaySnapshot,
+          ),
         0,
       );
       const overtimeHundredths = rows.reduce(
@@ -593,6 +623,8 @@ export async function getAttendanceHistory(month: string) {
       id: true,
       date: true,
       status: true,
+      workedHours: true,
+      standardHoursPerDaySnapshot: true,
       overtimeHours: true,
       overtimeRate: true,
       overtimeAmount: true,
@@ -614,6 +646,12 @@ export async function getAttendanceHistory(month: string) {
       id: record.id,
       date: record.date.toISOString().slice(0, 10),
       status: record.status,
+      workedHours:
+        record.workedHours === null ? null : Number(record.workedHours),
+      standardHoursPerDay:
+        record.standardHoursPerDaySnapshot === null
+          ? null
+          : Number(record.standardHoursPerDaySnapshot),
       overtimeHours: Number(record.overtimeHours),
       overtimeRate: Number(record.overtimeRate),
       overtimeAmount: Number(record.overtimeAmount),
@@ -628,6 +666,7 @@ export async function saveAttendance(
   entries: {
     employeeId: string;
     status: string;
+    workedHours?: string;
     overtimeHours: string;
     notes: string;
   }[],
@@ -658,21 +697,28 @@ export async function saveAttendance(
       throw new Error("Attendance list contains an invalid employee.");
     }
     ids.add(entry.employeeId);
-    if (!allowedStatuses.includes(entry.status)) {
+    if (
+      entry.workedHours !== undefined &&
+      typeof entry.workedHours !== "string"
+    ) {
+      throw new Error("Worked hours must be a valid number.");
+    }
+    const workedHours =
+      typeof entry.workedHours === "string" && entry.workedHours.trim()
+        ? parseHours(entry.workedHours.trim(), "Worked hours")
+        : null;
+    const status = entry.status;
+    if (!allowedStatuses.includes(status)) {
       throw new Error("Select an attendance status for every employee.");
     }
-    const overtimeHours = parseHours(entry.overtimeHours);
+    const overtimeHours =
+      workedHours === null ? parseHours(entry.overtimeHours) : 0;
     const notes = typeof entry.notes === "string" ? entry.notes.trim() : "";
     if (notes.length > 500) throw new Error("Attendance notes are too long.");
-    if (entry.status === "ABSENT" && overtimeHours > 0) {
-      throw new Error("An absent employee cannot have overtime hours.");
-    }
-    if (entry.status === "OFF" && overtimeHours > 0) {
-      throw new Error("Mark an employee present to record overtime on a day off.");
-    }
     return {
       employeeId: entry.employeeId,
-      status: entry.status,
+      status,
+      workedHours,
       overtimeHours,
       notes: notes || null,
     };
@@ -680,19 +726,69 @@ export async function saveAttendance(
 
   const employees = await prisma.employee.findMany({
     where: { id: { in: [...ids] } },
-    select: { id: true, overtimeHourlyRate: true },
+    select: {
+      id: true,
+      standardHoursPerDay: true,
+      overtimeHourlyRate: true,
+    },
   });
   if (employees.length !== ids.size) {
     throw new Error("Attendance refers to an employee that no longer exists.");
   }
+  const savedEntries = await prisma.attendanceRecord.findMany({
+    where: { employeeId: { in: [...ids] }, date: attendanceDate },
+    select: {
+      employeeId: true,
+      standardHoursPerDaySnapshot: true,
+    },
+  });
+  const savedStandardHoursByEmployee = new Map(
+    savedEntries.map((entry) => [
+      entry.employeeId,
+      entry.standardHoursPerDaySnapshot === null
+        ? null
+        : storedHours(entry.standardHoursPerDaySnapshot),
+    ]),
+  );
   const rateByEmployee = new Map(
     employees.map((employee) => [
       employee.id,
       storedCents(employee.overtimeHourlyRate),
     ]),
   );
+  const standardHoursByEmployee = new Map(
+    employees.map((employee) => [
+      employee.id,
+      savedStandardHoursByEmployee.get(employee.id) ??
+        storedHours(employee.standardHoursPerDay),
+    ]),
+  );
+  const normalizedEntries = parsedEntries.map((entry) => {
+    const standardHoursPerDay =
+      standardHoursByEmployee.get(entry.employeeId) ?? 800;
+    const status =
+      entry.workedHours === null
+        ? entry.status
+        : attendanceStatusForHours(entry.workedHours, standardHoursPerDay);
+    const overtimeHours =
+      entry.workedHours === null
+        ? entry.overtimeHours
+        : Math.max(0, entry.workedHours - standardHoursPerDay);
+    if (status === "ABSENT" && overtimeHours > 0) {
+      throw new Error("An absent employee cannot have overtime hours.");
+    }
+    if (status === "OFF" && overtimeHours > 0) {
+      throw new Error("Mark an employee present to record overtime on a day off.");
+    }
+    return {
+      ...entry,
+      status,
+      overtimeHours,
+      standardHoursPerDay,
+    };
+  });
   const result = await prisma.$transaction(async (tx) => {
-    for (const entry of parsedEntries) {
+    for (const entry of normalizedEntries) {
       const overtimeRateCents = rateByEmployee.get(entry.employeeId) ?? 0;
       const overtimeAmountCents = Math.round(
         (entry.overtimeHours * overtimeRateCents) / 100,
@@ -708,6 +804,9 @@ export async function saveAttendance(
           employeeId: entry.employeeId,
           date: attendanceDate,
           status: entry.status,
+          workedHours:
+            entry.workedHours === null ? null : hoursString(entry.workedHours),
+          standardHoursPerDaySnapshot: hoursString(entry.standardHoursPerDay),
           overtimeHours: hoursString(entry.overtimeHours),
           overtimeRate: amountString(overtimeRateCents),
           overtimeAmount: amountString(overtimeAmountCents),
@@ -715,6 +814,9 @@ export async function saveAttendance(
         },
         update: {
           status: entry.status,
+          workedHours:
+            entry.workedHours === null ? null : hoursString(entry.workedHours),
+          standardHoursPerDaySnapshot: hoursString(entry.standardHoursPerDay),
           overtimeHours: hoursString(entry.overtimeHours),
           overtimeRate: amountString(overtimeRateCents),
           overtimeAmount: amountString(overtimeAmountCents),

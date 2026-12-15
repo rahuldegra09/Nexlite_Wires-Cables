@@ -45,6 +45,17 @@ function amountString(cents: number) {
   return (cents / 100).toFixed(2);
 }
 
+function standardHoursValue(value: string) {
+  if (!/^(?:\d{1,2})(?:\.\d{1,2})?$/.test(value)) {
+    throw new Error("Standard workday hours must be a valid number.");
+  }
+  const hundredths = Math.round(Number(value) * 100);
+  if (hundredths < 100 || hundredths > 2400) {
+    throw new Error("Standard workday hours must be between 1 and 24.");
+  }
+  return (hundredths / 100).toFixed(2);
+}
+
 function validOptionalDate(value: string) {
   if (!value) return null;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -80,6 +91,9 @@ function employeeFormData(formData: FormData) {
   const overtimeHourlyRate = parseMoney(
     formText(formData, "overtimeHourlyRate"),
     "Overtime hourly rate",
+  );
+  const standardHoursPerDay = standardHoursValue(
+    formText(formData, "standardHoursPerDay") || "8",
   );
   const weeklyOffDay = formText(formData, "weeklyOffDay") || "SUNDAY";
 
@@ -142,6 +156,7 @@ function employeeFormData(formData: FormData) {
     payType,
     monthlySalary: monthlySalary === null ? null : amountString(monthlySalary),
     dailyRate: dailyRate === null ? null : amountString(dailyRate),
+    standardHoursPerDay,
     overtimeHourlyRate: amountString(overtimeHourlyRate),
     weeklyOffDay,
     status,
@@ -162,6 +177,7 @@ function serializeEmployee(employee: {
   payType: string;
   monthlySalary: { toString(): string } | null;
   dailyRate: { toString(): string } | null;
+  standardHoursPerDay: { toString(): string };
   overtimeHourlyRate: { toString(): string };
   weeklyOffDay: string;
   status: string;
@@ -176,6 +192,7 @@ function serializeEmployee(employee: {
       ? Number(employee.monthlySalary.toString())
       : null,
     dailyRate: employee.dailyRate ? Number(employee.dailyRate.toString()) : null,
+    standardHoursPerDay: Number(employee.standardHoursPerDay.toString()),
     overtimeHourlyRate: Number(employee.overtimeHourlyRate.toString()),
   };
 }
@@ -217,6 +234,7 @@ export async function createEmployee(formData: FormData) {
   revalidatePath("/admin/salary");
   revalidatePath("/admin/salary/employees");
   revalidatePath("/admin/salary/attendance");
+  revalidatePath("/admin/reports");
   return { employee: serializeEmployee(employee) };
 }
 
@@ -254,5 +272,92 @@ export async function updateEmployee(
   revalidatePath("/admin/salary");
   revalidatePath("/admin/salary/employees");
   revalidatePath("/admin/salary/attendance");
+  revalidatePath("/admin/reports");
   return { employee: serializeEmployee(employee) };
+}
+
+export async function setEmployeeStatus(
+  employeeId: string,
+  status: string,
+) {
+  const actor = await requirePermission("salary.employees.edit");
+  if (!employeeId) throw new Error("Employee not found.");
+  if (!["ACTIVE", "INACTIVE"].includes(status)) {
+    throw new Error("Choose a valid employee status.");
+  }
+  const existing = await prisma.employee.findUnique({
+    where: { id: employeeId },
+    select: { id: true, status: true },
+  });
+  if (!existing) throw new Error("Employee not found.");
+  if (existing.status === status) {
+    return { unchanged: true, status };
+  }
+  await requirePermission("salary.employees.delete");
+
+  const employee = await prisma.$transaction(async (tx) => {
+    const updated = await tx.employee.update({
+      where: { id: employeeId },
+      data: { status },
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId: actor.id,
+        action: status === "INACTIVE" ? "DEACTIVATE_EMPLOYEE" : "REACTIVATE_EMPLOYEE",
+        entityType: "EMPLOYEE",
+        entityId: updated.id,
+      },
+    });
+    return updated;
+  });
+
+  revalidatePath("/admin/salary");
+  revalidatePath("/admin/salary/employees");
+  revalidatePath("/admin/salary/attendance");
+  revalidatePath("/admin/reports");
+  return { employee: serializeEmployee(employee), unchanged: false };
+}
+
+export async function deleteEmployee(employeeId: string) {
+  const actor = await requirePermission("salary.employees.delete");
+  if (!employeeId) throw new Error("Employee not found.");
+
+  await prisma.$transaction(async (tx) => {
+    const employee = await tx.employee.findUnique({
+      where: { id: employeeId },
+      select: {
+        id: true,
+        fullName: true,
+        _count: {
+          select: {
+            salaryRecords: true,
+            attendanceRecords: true,
+          },
+        },
+      },
+    });
+    if (!employee) throw new Error("Employee not found.");
+    if (employee._count.salaryRecords > 0 || employee._count.attendanceRecords > 0) {
+      throw new Error(
+        "This employee has payroll or attendance history and cannot be deleted. Deactivate the employee to retain those records.",
+      );
+    }
+
+    await tx.employee.delete({ where: { id: employee.id } });
+    await tx.auditLog.create({
+      data: {
+        actorId: actor.id,
+        action: "DELETE_EMPLOYEE",
+        entityType: "EMPLOYEE",
+        entityId: employee.id,
+        details: { fullName: employee.fullName },
+      },
+    });
+  });
+
+  revalidatePath("/admin/salary");
+  revalidatePath("/admin/salary/employees");
+  revalidatePath("/admin/salary/attendance");
+  revalidatePath("/admin/reports");
+  return { deletedEmployeeId: employeeId };
 }

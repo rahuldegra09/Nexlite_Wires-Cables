@@ -30,12 +30,13 @@ const pages = [
   { title: "Products and inventory", description: "Stock, cable rolls, and inventory records", href: "/admin/inventory", permission: "inventory.view", keywords: "stock products materials warehouse" },
   { title: "Add stock", description: "Receive new inventory", href: "/admin/inventory/add-stock", permission: "inventory.create", keywords: "receive inventory" },
   { title: "Inventory categories", description: "Manage cable families and sizes", href: "/admin/inventory/categories", permission: "inventory.edit", keywords: "cable products" },
-  { title: "Suppliers", description: "Supplier contacts and supplied materials", href: "/admin/suppliers", permission: "suppliers.view", keywords: "vendor contact" },
+  { title: "Suppliers", description: "Purchase supplier contacts and supplied materials", href: "/admin/purchases/suppliers", permission: "suppliers.view", keywords: "purchase supplier contact" },
+  { title: "Customers", description: "Sales customer contacts and billing details", href: "/admin/sales/customers", permission: "customers.view", keywords: "sales customer contact" },
   { title: "Sales and invoices", description: "Customer sales and saved invoices", href: "/admin/sales", permission: "sales.view", keywords: "sale invoice bill customer GSTIN" },
   { title: "Customer receipts", description: "Record payments against customer invoices", href: "/admin/sales/payments", permission: "sales.edit", keywords: "payments receipts partial balance due" },
   { title: "Create a sale", description: "Record a new sale", href: "/admin/sales/add-sale", permission: "sales.create", keywords: "new invoice bill" },
   { title: "Quotations", description: "Customer quotations and estimates", href: "/admin/sales/quotations", permission: "sales.view", keywords: "quote estimate" },
-  { title: "Purchases", description: "Purchase history and vendor records", href: "/admin/purchases", permission: "purchases.view", keywords: "purchase supplier vendor" },
+  { title: "Purchases", description: "Purchase history and supplier records", href: "/admin/purchases", permission: "purchases.view", keywords: "purchase supplier" },
   { title: "Supplier payments", description: "Record payments against supplier purchases", href: "/admin/purchases/payments", permission: "purchases.edit", keywords: "payments partial balance due" },
   { title: "Add purchase", description: "Record a new purchase", href: "/admin/purchases/add-purchase", permission: "purchases.create", keywords: "new purchase" },
   { title: "Purchase catalogue", description: "Products and variants for purchases", href: "/admin/purchases/catalogue", permission: "purchases.view", keywords: "purchase items" },
@@ -122,8 +123,7 @@ export async function searchAdmin(query: string): Promise<AdminSearchResult[]> {
     warehouses,
     purchases,
     purchaseProducts,
-    purchaseVendors,
-    purchaseParties,
+    purchaseSuppliers,
     movements,
     salvageEntries,
     employees,
@@ -186,19 +186,6 @@ export async function searchAdmin(query: string): Promise<AdminSearchResult[]> {
                       { city: contains(term) },
                       { state: contains(term) },
                       { postalCode: contains(term) },
-                    ],
-                  },
-                },
-              },
-              {
-                supplier: {
-                  is: {
-                    OR: [
-                      { name: contains(term) },
-                      { contactPerson: contains(term) },
-                      { phone: contains(term) },
-                      { email: contains(term) },
-                      { gstin: contains(term) },
                     ],
                   },
                 },
@@ -278,18 +265,6 @@ export async function searchAdmin(query: string): Promise<AdminSearchResult[]> {
                       { name: contains(term) },
                       { phone: contains(term) },
                       { email: contains(term) },
-                      { gstin: contains(term) },
-                    ],
-                  },
-                },
-              },
-              {
-                supplier: {
-                  is: {
-                    OR: [
-                      { name: contains(term) },
-                      { contactPerson: contains(term) },
-                      { phone: contains(term) },
                       { gstin: contains(term) },
                     ],
                   },
@@ -530,7 +505,7 @@ export async function searchAdmin(query: string): Promise<AdminSearchResult[]> {
           where: {
             OR: [
               { referenceNumber: contains(term) },
-              { vendorNameSnapshot: contains(term) },
+              { supplierNameSnapshot: contains(term) },
               { partyPhone: contains(term) },
               { partyGstin: contains(term) },
               { notes: contains(term) },
@@ -541,23 +516,12 @@ export async function searchAdmin(query: string): Promise<AdminSearchResult[]> {
                     { amountPaid: { equals: numericTerm } },
                   ]),
               {
-                purchaseVendor: {
+                supplier: {
                   is: {
                     OR: [
                       { name: contains(term) },
                       { phone: contains(term) },
-                      { gstNumber: contains(term) },
-                    ],
-                  },
-                },
-              },
-              {
-                purchaseParty: {
-                  is: {
-                    OR: [
-                      { name: contains(term) },
-                      { phone: contains(term) },
-                      { gstNumber: contains(term) },
+                      { gstin: contains(term) },
                     ],
                   },
                 },
@@ -608,7 +572,7 @@ export async function searchAdmin(query: string): Promise<AdminSearchResult[]> {
           select: {
             id: true,
             referenceNumber: true,
-            vendorNameSnapshot: true,
+            supplierNameSnapshot: true,
             purchaseDate: true,
             items: {
               take: 1,
@@ -655,29 +619,16 @@ export async function searchAdmin(query: string): Promise<AdminSearchResult[]> {
         })
       : [],
     can("purchases.view")
-      ? prisma.purchaseVendor.findMany({
+      ? prisma.supplier.findMany({
           where: {
+            status: "ACTIVE",
             OR: [
               { name: contains(term) },
               { phone: contains(term) },
-              { gstNumber: contains(term) },
+              { gstin: contains(term) },
             ],
           },
-          select: { id: true, name: true, phone: true, gstNumber: true },
-          orderBy: { name: "asc" },
-          take: 3,
-        })
-      : [],
-    can("purchases.view")
-      ? prisma.purchaseParty.findMany({
-          where: {
-            OR: [
-              { name: contains(term) },
-              { phone: contains(term) },
-              { gstNumber: contains(term) },
-            ],
-          },
-          select: { id: true, name: true, phone: true, gstNumber: true },
+          select: { id: true, name: true, phone: true, gstin: true },
           orderBy: { name: "asc" },
           take: 3,
         })
@@ -1075,9 +1026,9 @@ export async function searchAdmin(query: string): Promise<AdminSearchResult[]> {
     })),
     ...purchases.map((purchase) => ({
       id: `purchase:${purchase.id}`,
-      title: purchase.referenceNumber || purchase.vendorNameSnapshot || "Purchase record",
+      title: purchase.referenceNumber || purchase.supplierNameSnapshot || "Purchase record",
       description: [
-        purchase.vendorNameSnapshot,
+        purchase.supplierNameSnapshot,
         purchase.purchaseDate.toLocaleDateString("en-IN"),
         purchase.items[0]
           ? [
@@ -1111,24 +1062,14 @@ export async function searchAdmin(query: string): Promise<AdminSearchResult[]> {
       group: "Purchase catalogue",
       kind: "catalogue" as const,
     })),
-    ...purchaseVendors.map((vendor) => ({
-      id: `purchase-vendor:${vendor.id}`,
-      title: vendor.name,
-      description: [vendor.phone, vendor.gstNumber, "Purchase vendor"]
+    ...purchaseSuppliers.map((supplier) => ({
+      id: `purchase-supplier:${supplier.id}`,
+      title: supplier.name,
+      description: [supplier.phone, supplier.gstin, "Purchase supplier"]
         .filter(Boolean)
         .join(" · "),
-      href: "/admin/purchases",
-      group: "Purchase vendors",
-      kind: "supplier" as const,
-    })),
-    ...purchaseParties.map((party) => ({
-      id: `purchase-party:${party.id}`,
-      title: party.name,
-      description: [party.phone, party.gstNumber, "Purchase party"]
-        .filter(Boolean)
-        .join(" · "),
-      href: "/admin/purchases",
-      group: "Purchase parties",
+      href: "/admin/purchases/suppliers",
+      group: "Purchase suppliers",
       kind: "supplier" as const,
     })),
     ...movements.map((movement) => ({

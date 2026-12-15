@@ -3,9 +3,10 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { LoaderCircle, LogOut } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 
-export default function LogoutButton() {
+export default function LogoutButton({ className }: { className: string }) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
 
@@ -26,9 +27,15 @@ export default function LogoutButton() {
       type="button"
       onClick={handleLogout}
       disabled={loading}
-      className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-100 disabled:opacity-60"
+      aria-busy={loading}
+      className={className}
     >
-      {loading ? "Signing out..." : "Sign out"}
+      {loading ? (
+        <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+      ) : (
+        <LogOut aria-hidden="true" className="size-4" />
+      )}
+      <span>{loading ? "Signing out…" : "Sign out"}</span>
     </button>
   );
 }

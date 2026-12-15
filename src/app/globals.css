@@ -73,6 +73,13 @@
   }
 }
 
+.stock-pie-depth .recharts-surface {
+  filter:
+    drop-shadow(0 14px 0 rgba(15, 23, 42, 0.2))
+    drop-shadow(0 22px 12px rgba(15, 23, 42, 0.14));
+  overflow: visible;
+}
+
 /* NEXAN Supplier Modal */
 
 .supplier-modal-overlay {
@@ -352,12 +359,29 @@
   background-color: transparent;
 }
 
-.admin-glass > aside {
+.admin-glass[data-theme="dark"] > aside {
   background-color: rgb(14 18 27 / 68%);
   border-color: rgb(255 255 255 / 14%);
   box-shadow: 0 18px 56px rgb(0 0 0 / 28%);
   -webkit-backdrop-filter: blur(28px) saturate(155%);
   backdrop-filter: blur(28px) saturate(155%);
+}
+
+.admin-glass[data-theme="light"] > aside {
+  background-color: rgb(255 255 255 / 82%);
+  border-color: rgb(15 23 42 / 12%);
+  box-shadow: 0 18px 56px rgb(15 23 42 / 14%);
+  -webkit-backdrop-filter: blur(28px) saturate(150%);
+  backdrop-filter: blur(28px) saturate(150%);
+}
+
+.admin-sidebar-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.admin-sidebar-scroll::-webkit-scrollbar {
+  display: none;
 }
 
 .admin-glass > div > header {

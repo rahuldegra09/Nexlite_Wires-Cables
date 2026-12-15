@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -223,6 +223,34 @@ export default function StockViews({
   const [activeSection, setActiveSection] = useState<
     "stock" | "records" | "scrap"
   >(initialSection);
+
+  useEffect(() => {
+    const handleSectionChange = (event: Event) => {
+      const section = (event as CustomEvent<unknown>).detail;
+      if (section === "stock" || section === "records" || section === "scrap") {
+        setActiveSection(section);
+      }
+    };
+    const syncSectionFromUrl = () => {
+      const section = new URLSearchParams(window.location.search).get("tab");
+      setActiveSection(
+        section === "records" || section === "scrap" ? section : "stock",
+      );
+    };
+
+    window.addEventListener(
+      "nexan:inventory-section-change",
+      handleSectionChange,
+    );
+    window.addEventListener("popstate", syncSectionFromUrl);
+    return () => {
+      window.removeEventListener(
+        "nexan:inventory-section-change",
+        handleSectionChange,
+      );
+      window.removeEventListener("popstate", syncSectionFromUrl);
+    };
+  }, []);
 
   // Hover works on desktop; clicking opens the same details on touch screens.
   const [activeSummary, setActiveSummary] = useState<string | null>(null);
@@ -655,7 +683,19 @@ export default function StockViews({
               id={`inventory-${tab.id}-tab`}
               aria-selected={selected}
               aria-controls={`inventory-${tab.id}-panel`}
-              onClick={() => setActiveSection(tab.id)}
+              onClick={() => {
+                setActiveSection(tab.id);
+                const url = new URL(window.location.href);
+                const currentSection = url.searchParams.get("tab") ?? "stock";
+                if (url.pathname === "/admin/inventory" && currentSection !== tab.id) {
+                  if (tab.id === "stock") {
+                    url.searchParams.delete("tab");
+                  } else {
+                    url.searchParams.set("tab", tab.id);
+                  }
+                  window.history.pushState(null, "", url.toString());
+                }
+              }}
               className={`flex min-w-0 items-center justify-center gap-1 rounded-xl px-1.5 py-3 text-[11px] font-bold transition duration-200 sm:gap-2 sm:px-4 sm:text-sm ${
                 selected
                   ? "bg-slate-900 text-white shadow-lg shadow-slate-900/15 dark:bg-slate-700"

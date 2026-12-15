@@ -20,6 +20,13 @@ import {
 
 const money = (value: number) => value.toFixed(2);
 const metres = (value: number) => value.toFixed(3);
+const paymentMethods = new Set([
+  "Cash",
+  "UPI",
+  "Bank Transfer",
+  "Card",
+  "Cheque",
+]);
 const hasAtMostTwoDecimals = (value: number) =>
   Math.abs(value * 100 - Math.round(value * 100)) < 1e-8;
 const optionalText = (formData: FormData, name: string) =>
@@ -41,17 +48,10 @@ export async function createSale(formData: FormData) {
   const buyerType = String(
     formData.get("buyerType") ?? "WALK_IN"
   ).trim();
-
-  const warehouseId = String(
-    formData.get("warehouseId") ?? ""
-  ).trim();
+  const gstEnabled = String(formData.get("gstEnabled") ?? "") === "on";
 
   const customerIdInput = String(
     formData.get("customerId") ?? ""
-  ).trim();
-
-  const supplierIdInput = String(
-    formData.get("supplierId") ?? ""
   ).trim();
 
   const newCustomerName = String(
@@ -78,6 +78,24 @@ export async function createSale(formData: FormData) {
   const paymentMethod = String(
     formData.get("paymentMethod") ?? ""
   ).trim();
+  const sellerCompanyName = optionalText(formData, "sellerCompanyName");
+  const sellerLegalName = optionalText(formData, "sellerLegalName");
+  const sellerGstin = normalizeGstin(
+    String(formData.get("sellerGstin") ?? ""),
+  );
+  const sellerPhone = optionalText(formData, "sellerPhone");
+  const sellerEmail = optionalText(formData, "sellerEmail");
+  const sellerAddress = optionalText(formData, "sellerAddress");
+  const sellerCity = optionalText(formData, "sellerCity");
+  const sellerState = optionalText(formData, "sellerState");
+  const sellerPostalCode = optionalText(formData, "sellerPostalCode");
+  const sellerDeclaration = optionalText(formData, "sellerDeclaration");
+  const sellerProfileSource = String(
+    formData.get("sellerProfileSource") ?? "SAVED",
+  );
+  if (!["SAVED", "COMPANY"].includes(sellerProfileSource)) {
+    throw new Error("Choose a valid invoice seller profile.");
+  }
 
   const notes = String(
     formData.get("notes") ?? ""
@@ -91,14 +109,35 @@ export async function createSale(formData: FormData) {
     postalCode: optionalText(formData, "shipToPostalCode"),
   };
   const postalCodes = [
+    sellerPostalCode,
     newCustomerPostalCode,
     shipTo.postalCode,
   ].filter((code): code is string => Boolean(code));
   if (postalCodes.some((code) => !/^\d{6}$/.test(code))) {
     throw new Error("Enter a valid 6-digit Indian postal code.");
   }
+  if (
+    sellerEmail &&
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sellerEmail)
+  ) {
+    throw new Error("Enter a valid seller email address.");
+  }
+  if (sellerPhone && !/^[+\d][\d\s()-]{6,19}$/.test(sellerPhone)) {
+    throw new Error("Enter a valid seller phone number.");
+  }
+  if (
+    (sellerCompanyName?.length ?? 0) > 160 ||
+    (sellerLegalName?.length ?? 0) > 160 ||
+    (sellerAddress?.length ?? 0) > 500 ||
+    (sellerCity?.length ?? 0) > 100 ||
+    (sellerState?.length ?? 0) > 100 ||
+    (sellerDeclaration?.length ?? 0) > 2000
+  ) {
+    throw new Error("One or more seller details exceed the allowed length.");
+  }
 
   const discount = Number(formData.get("discount") ?? 0);
+  const discountPercent = Number(formData.get("discountPercent") ?? 0);
   const hasTradeIn = String(formData.get("hasTradeIn") ?? "") === "yes";
   const tradeInMaterial = String(formData.get("tradeInMaterial") ?? "").trim();
   const tradeInQuantityRaw = String(formData.get("tradeInQuantity") ?? "").trim();
@@ -107,29 +146,35 @@ export async function createSale(formData: FormData) {
   const tradeInCredit = hasTradeIn
     ? Number(formData.get("tradeInCredit") ?? 0)
     : 0;
-  const totalDiscount = discount + tradeInCredit;
-  const amountPaid = Number(formData.get("amountPaid") ?? 0);
+  const amountPaidInput = String(formData.get("amountPaid") ?? "").trim();
+  const amountPaid = Number(amountPaidInput);
 
   const rawItems = String(formData.get("itemsJson") ?? "[]");
 
-  if (!["CUSTOMER", "SUPPLIER", "WALK_IN"].includes(buyerType)) {
+  if (!["CUSTOMER", "WALK_IN"].includes(buyerType)) {
     throw new Error("Select a valid buyer type.");
   }
 
-  if (!warehouseId) {
-    throw new Error("Select a warehouse.");
+  if (!amountPaidInput) {
+    throw new Error("Enter the amount received before creating the invoice.");
+  }
+  if (!paymentMethods.has(paymentMethod)) {
+    throw new Error("Choose a payment method before creating the invoice.");
   }
 
   if (
     !Number.isFinite(discount) ||
     discount < 0 ||
+    !Number.isFinite(discountPercent) ||
+    discountPercent < 0 ||
+    discountPercent > 100 ||
     !Number.isFinite(amountPaid) ||
     amountPaid < 0 ||
     !hasAtMostTwoDecimals(discount) ||
+    !hasAtMostTwoDecimals(discountPercent) ||
     !Number.isFinite(tradeInCredit) ||
     tradeInCredit < 0 ||
     !hasAtMostTwoDecimals(tradeInCredit) ||
-    !Number.isFinite(totalDiscount) ||
     !Number.isFinite(tradeInQuantity) ||
     !hasAtMostTwoDecimals(amountPaid)
   ) {
@@ -167,6 +212,18 @@ export async function createSale(formData: FormData) {
     !parsedItems.every(isRecord)
   ) {
     throw new Error("Add at least one wire item.");
+  }
+
+  if (
+    parsedItems.some(
+      (item) =>
+        typeof item.unitPrice !== "number" &&
+        (typeof item.unitPrice !== "string" || !item.unitPrice.trim()),
+    )
+  ) {
+    throw new Error(
+      "Each item needs a wire size, positive quantity, and valid price.",
+    );
   }
 
   const items = parsedItems.map((item) => ({
@@ -214,8 +271,14 @@ export async function createSale(formData: FormData) {
     lineTotals.reduce((sum, value) => sum + value, 0).toFixed(2)
   );
 
+  const percentageDiscountAmount = Number(
+    (subtotal * discountPercent / 100).toFixed(2),
+  );
+  const totalDiscount =
+    discount + percentageDiscountAmount + tradeInCredit;
+
   if (totalDiscount > subtotal) {
-    throw new Error("Discount and trade-in credit cannot exceed the subtotal.");
+    throw new Error("Discounts and trade-in credit cannot exceed the subtotal.");
   }
 
   const invoiceNumber = `NX-${new Date()
@@ -230,16 +293,17 @@ export async function createSale(formData: FormData) {
     async (tx) => {
       await registerSubmission(tx, submissionId, "CREATE_SALE");
 
-      const warehouse = await tx.warehouse.findUnique({
-        where: { id: warehouseId },
+      const warehouse = await tx.warehouse.findFirst({
+        where: { status: "ACTIVE" },
+        orderBy: [{ name: "asc" }, { id: "asc" }],
       });
 
-      if (!warehouse || warehouse.status !== "ACTIVE") {
-        throw new Error("The selected warehouse is not active.");
+      if (!warehouse) {
+        throw new Error("No active warehouse is available for this sale.");
       }
+      const warehouseId = warehouse.id;
 
       let customerId: string | null = null;
-      let supplierId: string | null = null;
       let customerName = "Walk-in Customer";
       let customerPhone: string | null = null;
       let buyerGstin: string | null = null;
@@ -254,8 +318,8 @@ export async function createSale(formData: FormData) {
             where: { id: customerIdInput },
           });
 
-          if (!customer) {
-            throw new Error("The selected customer was not found.");
+          if (!customer || customer.status !== "ACTIVE") {
+            throw new Error("The selected customer is not active.");
           }
 
           customerId = customer.id;
@@ -312,75 +376,77 @@ export async function createSale(formData: FormData) {
         }
       }
 
-      if (buyerType === "SUPPLIER") {
-        if (!supplierIdInput) {
-          throw new Error("Select a supplier.");
-        }
-
-        const supplier = await tx.supplier.findUnique({
-          where: { id: supplierIdInput },
-        });
-
-        if (!supplier || supplier.status !== "ACTIVE") {
-          throw new Error("The selected supplier is not active.");
-        }
-
-        supplierId = supplier.id;
-        customerName = supplier.name;
-        customerPhone = supplier.phone;
-        buyerGstin = supplier.gstin;
-        buyerAddress = supplier.address;
-        buyerCity = supplier.city;
-        buyerState = supplier.state;
-        buyerPostalCode = supplier.postalCode;
-      }
-
       const company = await tx.companyProfile.findUnique({
         where: { id: "default" },
       });
+      const savedSalesInvoiceProfile =
+        await tx.salesInvoiceProfile.findUnique({
+          where: { id: "default" },
+        });
+      const sellerDetails =
+        sellerProfileSource === "COMPANY"
+          ? {
+              sellerCompanyName: company?.companyName ?? null,
+              sellerLegalName: company?.legalName ?? null,
+              sellerGstin: company?.gstin ?? null,
+              sellerPhone: company?.phone ?? null,
+              sellerEmail: company?.email ?? null,
+              sellerAddress: company?.address ?? null,
+              sellerCity: company?.city ?? null,
+              sellerState: company?.state ?? null,
+              sellerPostalCode: company?.postalCode ?? null,
+              sellerDeclaration: company?.declaration ?? null,
+            }
+          : {
+              sellerCompanyName: formData.has("sellerCompanyName")
+                ? sellerCompanyName
+                : savedSalesInvoiceProfile?.companyName ?? null,
+              sellerLegalName: formData.has("sellerLegalName")
+                ? sellerLegalName
+                : savedSalesInvoiceProfile?.legalName ?? null,
+              sellerGstin: formData.has("sellerGstin")
+                ? sellerGstin
+                : savedSalesInvoiceProfile?.gstin ?? null,
+              sellerPhone: formData.has("sellerPhone")
+                ? sellerPhone
+                : savedSalesInvoiceProfile?.phone ?? null,
+              sellerEmail: formData.has("sellerEmail")
+                ? sellerEmail
+                : savedSalesInvoiceProfile?.email ?? null,
+              sellerAddress: formData.has("sellerAddress")
+                ? sellerAddress
+                : savedSalesInvoiceProfile?.address ?? null,
+              sellerCity: formData.has("sellerCity")
+                ? sellerCity
+                : savedSalesInvoiceProfile?.city ?? null,
+              sellerState: formData.has("sellerState")
+                ? sellerState
+                : savedSalesInvoiceProfile?.state ?? null,
+              sellerPostalCode: formData.has("sellerPostalCode")
+                ? sellerPostalCode
+                : savedSalesInvoiceProfile?.postalCode ?? null,
+              sellerDeclaration: formData.has("sellerDeclaration")
+                ? sellerDeclaration
+                : savedSalesInvoiceProfile?.declaration ?? null,
+            };
       const cgstRate = Number(company?.cgstRate ?? 0);
       const sgstRate = Number(company?.sgstRate ?? 0);
       const igstRate = Number(company?.igstRate ?? 0);
-      if (
-        !Number.isFinite(cgstRate) ||
-        !Number.isFinite(sgstRate) ||
-        !Number.isFinite(igstRate) ||
-        cgstRate < 0 ||
-        sgstRate < 0 ||
-        igstRate < 0 ||
-        cgstRate > 100 ||
-        sgstRate > 100 ||
-        igstRate > 100
-      ) {
-        throw new Error("Company GST rates are invalid. Update the Company Profile.");
-      }
-      const hasConfiguredRates = cgstRate > 0 || sgstRate > 0 || igstRate > 0;
-      if (
-        hasConfiguredRates &&
-        (!company?.gstin ||
-          !company.state ||
-          !(
-            buyerState ||
-            shipTo.state ||
-            buyerGstin ||
-            shipTo.gstin ||
-            buyerType === "WALK_IN"
-          ))
-      ) {
-        throw new Error(
-          "Set the company GSTIN and state in Company Profile, then provide the buyer or delivery state to calculate GST.",
-        );
-      }
-
-      const taxKind = getTaxKind({
-        sellerGstin: company?.gstin,
-        buyerGstin: shipTo.gstin ?? (shipTo.state ? null : buyerGstin),
-        sellerState: company?.state,
-        buyerState:
-          shipTo.state ??
-          buyerState ??
-          (buyerType === "WALK_IN" ? company?.state : null),
-      });
+      const gstRatesValid = [cgstRate, sgstRate, igstRate].every(
+        (rate) => Number.isFinite(rate) && rate >= 0 && rate <= 100,
+      );
+      const applyGst = gstEnabled && gstRatesValid;
+      const taxKind = applyGst
+        ? getTaxKind({
+            sellerGstin: sellerDetails.sellerGstin,
+            buyerGstin: shipTo.gstin ?? (shipTo.state ? null : buyerGstin),
+            sellerState: sellerDetails.sellerState,
+            buyerState:
+              shipTo.state ??
+              buyerState ??
+              (buyerType === "WALK_IN" ? sellerDetails.sellerState : null),
+          })
+        : null;
       const savedHsnCodes = await prisma.wireSize.findMany({
         where: { id: { in: items.map((item) => item.wireSizeId) } },
         select: { id: true, hsnCode: true },
@@ -392,43 +458,12 @@ export async function createSale(formData: FormData) {
         const savedHsnCode = hsnBySizeId.get(item.wireSizeId);
         if (savedHsnCode) item.hsnCode = savedHsnCode;
       }
-      if (hasConfiguredRates && !taxKind) {
-        throw new Error(
-          "GST place of supply could not be determined. Provide a buyer or delivery state or a valid buyer GSTIN.",
-        );
-      }
-      const localRatesConfigured = cgstRate > 0 || sgstRate > 0;
-      if (
-        taxKind === "INTER" &&
-        localRatesConfigured &&
-        igstRate === 0
-      ) {
-        throw new Error(
-          "Set the IGST rate separately in Company Profile for interstate invoices; it is not combined from CGST and SGST.",
-        );
-      }
-      if (
-        taxKind === "INTRA" &&
-        !localRatesConfigured &&
-        igstRate > 0
-      ) {
-        throw new Error(
-          "Set CGST and SGST rates separately in Company Profile for intrastate invoices.",
-        );
-      }
-      const hasTaxableItems =
-        taxKind === "INTER"
-          ? igstRate > 0
-          : taxKind === "INTRA" && localRatesConfigured;
-      if (hasTaxableItems && items.some((item) => !/^\d{4,8}$/.test(item.hsnCode))) {
-        throw new Error("Enter a valid 4–8 digit HSN/SAC code for every taxable item.");
-      }
       const taxCalculation = calculateInvoiceTax(
         items.map((item, index) => ({
           lineTotal: lineTotals[index],
-          cgstRate,
-          sgstRate,
-          igstRate,
+          cgstRate: applyGst ? cgstRate : 0,
+          sgstRate: applyGst ? sgstRate : 0,
+          igstRate: applyGst ? igstRate : 0,
         })),
         totalDiscount,
         taxKind,
@@ -450,13 +485,14 @@ export async function createSale(formData: FormData) {
           invoiceNumber,
           buyerType,
           customerId,
-          supplierId,
           customerName,
           customerPhone,
           subtotal: money(subtotal),
           discount: money(discount),
+          discountPercent: money(discountPercent),
           tradeInCredit: money(tradeInCredit),
           taxAmount: money(taxCalculation.taxAmount),
+          gstEnabled,
           totalAmount: money(total),
           amountPaid: money(amountPaid),
           balanceDue: money(balance),
@@ -464,16 +500,7 @@ export async function createSale(formData: FormData) {
           paymentMethod: paymentMethod || null,
           notes: notes || null,
           createdById: session.user.id,
-          sellerCompanyName: company?.companyName ?? null,
-          sellerLegalName: company?.legalName ?? null,
-          sellerGstin: company?.gstin ?? null,
-          sellerPhone: company?.phone ?? null,
-          sellerEmail: company?.email ?? null,
-          sellerAddress: company?.address ?? null,
-          sellerCity: company?.city ?? null,
-          sellerState: company?.state ?? null,
-          sellerPostalCode: company?.postalCode ?? null,
-          sellerDeclaration: company?.declaration ?? null,
+          ...sellerDetails,
           billToGstin: buyerGstin,
           billToAddress: buyerAddress,
           billToCity: buyerCity,
@@ -487,6 +514,37 @@ export async function createSale(formData: FormData) {
           shipToPostalCode: shipTo.postalCode ?? buyerPostalCode,
         },
       });
+
+      if (sellerProfileSource === "SAVED") {
+        await tx.salesInvoiceProfile.upsert({
+          where: { id: "default" },
+          create: {
+            id: "default",
+            companyName: sellerDetails.sellerCompanyName,
+            legalName: sellerDetails.sellerLegalName,
+            gstin: sellerDetails.sellerGstin,
+            phone: sellerDetails.sellerPhone,
+            email: sellerDetails.sellerEmail,
+            address: sellerDetails.sellerAddress,
+            city: sellerDetails.sellerCity,
+            state: sellerDetails.sellerState,
+            postalCode: sellerDetails.sellerPostalCode,
+            declaration: sellerDetails.sellerDeclaration,
+          },
+          update: {
+            companyName: sellerDetails.sellerCompanyName,
+            legalName: sellerDetails.sellerLegalName,
+            gstin: sellerDetails.sellerGstin,
+            phone: sellerDetails.sellerPhone,
+            email: sellerDetails.sellerEmail,
+            address: sellerDetails.sellerAddress,
+            city: sellerDetails.sellerCity,
+            state: sellerDetails.sellerState,
+            postalCode: sellerDetails.sellerPostalCode,
+            declaration: sellerDetails.sellerDeclaration,
+          },
+        });
+      }
 
       if (hasTradeIn) {
         await tx.salvageEntry.create({

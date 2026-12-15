@@ -12,9 +12,7 @@ import { createReportWorkbook } from "./excel-export";
 
 import {
   Activity,
-  ArrowDownToLine,
   BarChart3,
-  CalendarDays,
   CheckCircle2,
   FileBarChart2,
   FileSpreadsheet,
@@ -53,14 +51,14 @@ type Party = {
   name: string;
 };
 
-type Vendor = Party & {
-  gstNumber: string | null;
+type PurchaseSupplier = Party & {
+  gstin: string | null;
 };
 
 type Props = {
   customers: Party[];
   suppliers: Party[];
-  vendors: Vendor[];
+  purchaseSuppliers: PurchaseSupplier[];
   materials: Party[];
   employees: Party[];
   canViewPayroll: boolean;
@@ -89,7 +87,7 @@ const reportOptions: {
   {
     id: "purchases",
     title: "Purchases",
-    description: "Vendor and local purchase register",
+    description: "Supplier and local purchase register",
     icon: ShoppingBag,
     color: "from-violet-500 to-purple-600",
     iconColor: "text-violet-600",
@@ -145,7 +143,7 @@ const reportOptions: {
   {
     id: "contacts",
     title: "Contacts",
-    description: "Customer, supplier and vendor directory",
+    description: "Customer and supplier directory",
     icon: Users,
     color: "from-pink-500 to-rose-600",
     iconColor: "text-pink-600",
@@ -169,7 +167,7 @@ const reportOptions: {
   {
     id: "attendance",
     title: "Attendance",
-    description: "Employee attendance and overtime register",
+    description: "Employee workday targets, hours worked and overtime",
     icon: ClipboardCheck,
     color: "from-blue-500 to-indigo-600",
     iconColor: "text-blue-600",
@@ -185,17 +183,36 @@ const reportOptions: {
 ];
 
 const inputClass =
-  "mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none transition duration-200 placeholder:text-slate-400 hover:border-slate-300 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400";
+  "mt-2 h-12 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 outline-none transition duration-200 placeholder:font-normal placeholder:text-slate-400 hover:border-slate-300 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:disabled:bg-slate-800";
 
 const labelClass =
-  "block text-xs font-semibold tracking-wide text-slate-600";
+  "block text-[11px] font-bold uppercase tracking-[0.08em] text-slate-600 dark:text-slate-300";
 
 const moneyish = (value: string | number) => String(value);
+
+function indiaDateKey() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const year = parts.find((part) => part.type === "year")?.value;
+  const month = parts.find((part) => part.type === "month")?.value;
+  const day = parts.find((part) => part.type === "day")?.value;
+  return `${year}-${month}-${day}`;
+}
+
+function shiftDateKey(value: string, days: number) {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
 
 export default function ReportsWorkspace({
   customers,
   suppliers,
-  vendors,
+  purchaseSuppliers,
   materials,
   employees,
   canViewPayroll,
@@ -212,7 +229,6 @@ export default function ReportsWorkspace({
   const [to, setTo] = useState("");
 
   const [partyId, setPartyId] = useState("");
-  const [partyType, setPartyType] = useState("CUSTOMER");
 
   const [gstin, setGstin] = useState("");
   const [paymentStatus, setPaymentStatus] = useState("");
@@ -228,9 +244,9 @@ export default function ReportsWorkspace({
     }
 
     if (kind === "purchases" || kind === "purchase-payments") {
-      return vendors.map((item) => ({
+      return purchaseSuppliers.map((item) => ({
         ...item,
-        type: "VENDOR",
+        type: "SUPPLIER",
       }));
     }
 
@@ -242,17 +258,19 @@ export default function ReportsWorkspace({
     }
 
     if (kind === "sales-payments" || kind === "party-ledger") {
-      return [
-        ...customers.map((item) => ({ ...item, type: "CUSTOMER" })),
-        ...suppliers.map((item) => ({ ...item, type: "SUPPLIER" })),
-      ];
+      return customers.map((item) => ({ ...item, type: "CUSTOMER" }));
+    }
+
+    if (kind === "sales") {
+      return customers.map((item) => ({ ...item, type: "CUSTOMER" }));
     }
 
     return [];
-  }, [kind, customers, suppliers, vendors, employees]);
+  }, [kind, customers, suppliers, purchaseSuppliers, employees]);
 
   const activeOption = reportOptions.find((item) => item.id === kind);
   const activeTitle = activeOption?.title ?? "Report";
+  const ActiveReportIcon = activeOption?.icon ?? FileBarChart2;
 
   const isMoney =
     kind === "sales" ||
@@ -278,6 +296,36 @@ export default function ReportsWorkspace({
     "catalogue",
     "scrap",
   ].includes(kind);
+  const supportsPartyFilter = [
+    "sales",
+    "purchases",
+    "inventory",
+    "movements",
+    "party-ledger",
+    "payroll",
+    "sales-payments",
+    "purchase-payments",
+    "attendance",
+  ].includes(kind);
+  const supportsGstinFilter =
+    kind === "purchases" || kind === "purchase-payments";
+
+  function applyDatePreset(preset: "today" | "week" | "month" | "all") {
+    if (preset === "all") {
+      setFrom("");
+      setTo("");
+      return;
+    }
+    const today = indiaDateKey();
+    const startDate =
+      preset === "today"
+        ? today
+        : preset === "week"
+          ? shiftDateKey(today, -6)
+          : `${today.slice(0, 7)}-01`;
+    setFrom(startDate);
+    setTo(today);
+  }
 
   function changeKind(next: Kind) {
     setKind(next);
@@ -293,7 +341,6 @@ export default function ReportsWorkspace({
     setFrom("");
     setTo("");
     setPartyId("");
-    setPartyType("CUSTOMER");
     setGstin("");
     setPaymentStatus("");
     setMaterial("");
@@ -318,7 +365,6 @@ export default function ReportsWorkspace({
     data.set("from", from);
     data.set("to", to);
     data.set("partyId", partyId);
-    data.set("partyType", partyType);
     data.set("gstin", gstin);
     data.set("paymentStatus", paymentStatus);
     data.set("material", material);
@@ -368,68 +414,99 @@ export default function ReportsWorkspace({
   }
 
   return (
-    <div className="space-y-4 pb-6">
-      {/* PAGE HEADER */}
-      <header className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-        <div className="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full bg-indigo-100/70 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-24 right-40 h-48 w-48 rounded-full bg-blue-100/60 blur-3xl" />
+    <div className="space-y-6 pb-10 motion-safe:animate-[dashboard-enter_420ms_ease-out_both]">
+      <header className="relative isolate overflow-hidden rounded-[2rem] bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 p-6 text-white shadow-2xl shadow-indigo-950/15 sm:p-8 lg:p-10">
+        <div className="pointer-events-none absolute -right-20 -top-32 size-96 rounded-full bg-indigo-500/25 blur-3xl motion-safe:animate-[dashboard-glow_18s_ease-in-out_infinite_alternate]" />
+        <div className="pointer-events-none absolute -bottom-40 left-1/3 size-96 rounded-full bg-cyan-500/10 blur-3xl" />
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_1px_1px,rgba(255,255,255,0.07)_1px,transparent_0)] bg-[size:24px_24px] opacity-40" />
 
-        <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
-          <div>
-            <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-indigo-100 bg-indigo-50 px-3 py-1 text-[10px] font-bold text-indigo-700">
-              <Sparkles size={14} />
+        <div className="relative flex flex-col justify-between gap-8 lg:flex-row lg:items-center">
+          <div className="max-w-2xl">
+            <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.07] px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-indigo-100 backdrop-blur-md">
+              <Sparkles size={14} className="text-cyan-300" />
               Business intelligence
             </div>
-
-            <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
-              Reports studio
+            <h1 className="text-3xl font-bold tracking-tight text-white sm:text-4xl lg:text-5xl">
+              Reports, at a glance.
             </h1>
-
-            <p className="mt-1.5 max-w-2xl text-xs leading-5 text-slate-500 sm:text-sm">
-              Explore your business performance with detailed sales,
-              purchase, inventory and stock movement reports.
+            <p className="mt-3 max-w-xl text-sm leading-6 text-slate-300 sm:text-base">
+              Turn live business records into clear answers. Pick a report,
+              keep only the filters you need, and export the complete detail.
             </p>
-
-            <div className="mt-3 flex flex-wrap items-center gap-3 text-[10px] font-medium text-slate-500 sm:text-xs">
-              <span className="inline-flex items-center gap-1.5">
-                <Database size={14} className="text-emerald-600" />
-                Live database reports
+            <div className="mt-6 flex flex-wrap gap-2">
+              <span className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2 text-xs font-medium text-slate-200 backdrop-blur">
+                <Database size={14} className="text-emerald-300" />
+                Live data
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <FileBarChart2 size={14} className="text-indigo-600" />
-                Custom report filters
+              <span className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2 text-xs font-medium text-slate-200 backdrop-blur">
+                <Filter size={14} className="text-indigo-300" />
+                Focused filters
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <ArrowDownToLine size={14} className="text-violet-600" />
-                Excel export
+              <span className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2 text-xs font-medium text-slate-200 backdrop-blur">
+                <FileSpreadsheet size={14} className="text-cyan-300" />
+                Excel ready
               </span>
             </div>
           </div>
 
-          <div className="hidden h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-blue-700 text-white shadow-lg shadow-indigo-200 sm:flex">
-            <BarChart3 size={30} strokeWidth={1.5} />
+          <div className="relative hidden w-full max-w-[300px] shrink-0 rounded-3xl border border-white/10 bg-white/[0.06] p-5 shadow-2xl shadow-black/10 backdrop-blur-xl motion-safe:animate-[dashboard-enter_650ms_ease-out_both] lg:block">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-indigo-200">
+                  Report workspace
+                </p>
+                <p className="mt-1 text-sm font-semibold text-white">
+                  Your data, in context
+                </p>
+              </div>
+              <span className="flex size-10 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-400 to-cyan-400 text-slate-950 shadow-lg shadow-cyan-950/30">
+                <BarChart3 size={20} />
+              </span>
+            </div>
+            <div className="mt-5 flex h-20 items-end gap-2" aria-hidden="true">
+              {[30, 48, 37, 64, 51, 82, 68, 96].map((height, index) => (
+                <span
+                  key={index}
+                  className={`flex-1 rounded-t-md ${
+                    index === 7
+                      ? "bg-gradient-to-t from-cyan-500 to-cyan-300"
+                      : "bg-gradient-to-t from-indigo-500/50 to-indigo-300/80"
+                  }`}
+                  style={{ height: `${height}%`, animationDelay: `${index * 45}ms` }}
+                />
+              ))}
+            </div>
+            <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-3 text-[10px] font-medium text-slate-400">
+              <span>Choose a report to begin</span>
+              <span className="inline-flex items-center gap-1.5 text-emerald-300">
+                <span className="size-1.5 rounded-full bg-emerald-300" />
+                Workspace ready
+              </span>
+            </div>
           </div>
         </div>
       </header>
 
-      {/* REPORT CATEGORY SELECTOR */}
-      <section>
-        <div className="mb-2 flex items-center justify-between gap-3">
+      <section className="rounded-3xl border border-slate-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-sm sm:p-5 dark:border-slate-800 dark:bg-slate-900/90">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="text-sm font-bold text-slate-900">
-              Select report
+            <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-indigo-600">
+              Start with a view
+            </p>
+            <h2 className="mt-1 text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+              Report library
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              Choose the information you want to analyse.
+              {activeTitle} is selected · {visibleReportOptions.length} views available
             </p>
           </div>
-
-          <span className="hidden rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-500 sm:inline-flex">
-            {visibleReportOptions.length} report categories
-          </span>
+          <div className="hidden items-center gap-2 rounded-full bg-slate-50 px-3 py-1.5 text-[10px] font-semibold text-slate-500 sm:flex dark:bg-slate-800">
+            <span className="size-1.5 rounded-full bg-emerald-500" />
+            Choose one to update the workspace
+          </div>
         </div>
 
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-6">
           {visibleReportOptions.map((option) => {
             const Icon = option.icon;
             const selected = kind === option.id;
@@ -440,47 +517,39 @@ export default function ReportsWorkspace({
                 type="button"
                 onClick={() => changeKind(option.id)}
                 aria-pressed={selected}
-                className={`group relative overflow-hidden rounded-2xl border p-4 text-left transition-all duration-300 hover:-translate-y-1 hover:shadow-lg focus:outline-none focus:ring-4 focus:ring-indigo-500/10 ${
+                className={`group relative isolate min-h-[132px] overflow-hidden rounded-2xl border p-3.5 text-left transition duration-300 hover:-translate-y-1 hover:shadow-xl focus:outline-none focus:ring-4 focus:ring-indigo-500/15 sm:p-4 motion-safe:animate-[dashboard-enter_380ms_ease-out_both] ${
                   selected
-                    ? "border-indigo-300 bg-indigo-50/70 shadow-md shadow-indigo-100"
-                    : "border-slate-200 bg-white hover:border-indigo-200"
+                    ? "border-indigo-300 bg-gradient-to-br from-white via-indigo-50/80 to-cyan-50/80 shadow-lg shadow-indigo-100/70 ring-1 ring-indigo-200 dark:from-indigo-950/70 dark:via-slate-900 dark:to-cyan-950/40"
+                    : "border-slate-200/80 bg-white hover:border-indigo-200 hover:bg-gradient-to-br hover:from-white hover:to-indigo-50/60 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-indigo-800"
                 }`}
               >
-                {selected && (
-                  <span className="absolute right-3 top-3">
-                    <CheckCircle2 size={17} className="text-indigo-600" />
-                  </span>
-                )}
-
-                <div
-                  className={`mb-4 flex h-11 w-11 items-center justify-center rounded-xl transition-all duration-300 group-hover:scale-110 ${
+                {selected && <span className="absolute -right-8 -top-8 -z-10 size-24 rounded-full bg-indigo-300/20 blur-2xl" />}
+                <div className="flex items-start justify-between gap-2">
+                  <span
+                    className={`flex size-9 items-center justify-center rounded-xl transition duration-300 group-hover:rotate-[-4deg] group-hover:scale-110 ${
                     selected
                       ? `bg-gradient-to-br ${option.color} text-white shadow-md`
-                      : "bg-slate-100 text-slate-600 group-hover:bg-indigo-50 group-hover:text-indigo-600"
+                      : "bg-slate-100 text-slate-600 group-hover:bg-indigo-100 group-hover:text-indigo-700 dark:bg-slate-800 dark:text-slate-300"
                   }`}
-                >
-                  <Icon size={20} />
+                  >
+                    <Icon size={17} />
+                  </span>
+                  {selected ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2 py-1 text-[9px] font-bold uppercase tracking-wide text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-200">
+                      <CheckCircle2 size={11} /> Active
+                    </span>
+                  ) : (
+                    <span className="pt-1 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-indigo-500 dark:text-slate-600">
+                      <FileBarChart2 size={13} />
+                    </span>
+                  )}
                 </div>
-
-                <p
-                  className={`text-sm font-bold ${
-                    selected ? "text-indigo-950" : "text-slate-900"
-                  }`}
-                >
+                <p className={`mt-3 text-xs font-bold leading-4 ${selected ? "text-indigo-950 dark:text-white" : "text-slate-800 dark:text-slate-100"}`}>
                   {option.title}
                 </p>
-
-                <p className="mt-1.5 text-xs leading-5 text-slate-500">
+                <p className="mt-1 line-clamp-2 text-[10px] leading-4 text-slate-500 dark:text-slate-400">
                   {option.description}
                 </p>
-
-                <div
-                  className={`mt-4 h-1 rounded-full transition-all duration-300 ${
-                    selected
-                      ? "w-full bg-indigo-500"
-                      : "w-8 bg-slate-200 group-hover:w-full group-hover:bg-indigo-300"
-                  }`}
-                />
               </button>
             );
           })}
@@ -490,155 +559,187 @@ export default function ReportsWorkspace({
       {/* FILTER FORM */}
       <form
         onSubmit={onGenerate}
-        className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-shadow duration-300 hover:shadow-md"
+        className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-xl shadow-slate-200/50 transition-shadow duration-300 hover:shadow-2xl hover:shadow-indigo-100/50 dark:border-slate-800 dark:bg-slate-900 dark:shadow-black/10"
       >
-        <div className="border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white px-5 py-5 dark:border-slate-800 dark:bg-none dark:bg-slate-900 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700">
-              <Filter size={19} />
+        <div className="relative overflow-hidden border-b border-slate-100 bg-gradient-to-r from-indigo-50/80 via-white to-cyan-50/60 px-5 py-5 dark:border-slate-800 dark:from-indigo-950/30 dark:via-slate-900 dark:to-cyan-950/20 sm:px-6">
+          <div className="pointer-events-none absolute -right-10 -top-20 size-48 rounded-full bg-indigo-200/30 blur-3xl dark:bg-indigo-500/10" />
+          <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-3.5">
+              <div className={`flex size-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br ${activeOption?.color ?? "from-indigo-500 to-blue-600"} text-white shadow-lg shadow-indigo-900/15`}>
+                <ActiveReportIcon size={21} />
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-indigo-600 dark:text-indigo-300">
+                  Report builder
+                </p>
+                <h2 className="mt-0.5 text-lg font-bold tracking-tight text-slate-950 dark:text-white">
+                  {activeTitle}
+                </h2>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  {activeOption?.description}
+                </p>
+              </div>
             </div>
-
-            <div>
-              <h2 className="font-bold text-slate-900">
-                Configure {activeTitle} report
-              </h2>
-              <p className="mt-1 text-xs text-slate-500">
-                Use the filters below to narrow down your report.
-              </p>
+            <div className="inline-flex w-fit items-center gap-2 rounded-full border border-emerald-200/80 bg-white/80 px-3 py-1.5 text-[10px] font-semibold text-slate-600 shadow-sm dark:border-emerald-900/60 dark:bg-slate-900 dark:text-slate-300">
+              <span className="relative flex size-2">
+                <span className="absolute inline-flex size-full motion-safe:animate-ping rounded-full bg-emerald-400 opacity-50" />
+                <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
+              </span>
+              Ready to generate
             </div>
           </div>
         </div>
 
         <div className="p-5 sm:p-6">
-          <div className="grid gap-x-5 gap-y-5 sm:grid-cols-2 xl:grid-cols-4">
-            {/* FROM DATE */}
-            <label className={labelClass}>
-              <span className="inline-flex items-center gap-1.5">
-                <CalendarDays size={13} />
-                From date
-              </span>
-              <input
-                type="date"
-                value={from}
-                disabled={!supportsDateFilter}
-                max={to || undefined}
-                onChange={(event) => setFrom(event.target.value)}
-                className={inputClass}
-              />
-            </label>
-
-            {/* TO DATE */}
-            <label className={labelClass}>
-              <span className="inline-flex items-center gap-1.5">
-                <CalendarDays size={13} />
-                To date
-              </span>
-              <input
-                type="date"
-                value={to}
-                disabled={!supportsDateFilter}
-                min={from || undefined}
-                onChange={(event) => setTo(event.target.value)}
-                className={inputClass}
-              />
-            </label>
-
-            {/* PARTY */}
-            <label className={labelClass}>
-              {kind === "payroll" || kind === "attendance"
-                ? "Employee"
-                : kind === "purchases" || kind === "purchase-payments"
-                ? "Purchase vendor"
-                : kind === "inventory" || kind === "movements"
-                  ? "Supplier"
-                  : "Customer / Supplier"}
-
-              <select
-                value={partyId}
-                disabled={parties.length === 0}
-                onChange={(event) => {
-                  const selectedId = event.target.value;
-                  setPartyId(selectedId);
-
-                  const found = parties.find(
-                    (party) => party.id === selectedId
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              Refine results <span className="font-normal text-slate-400">· only relevant filters are shown</span>
+            </p>
+            {supportsDateFilter && (
+              <div className="flex flex-wrap gap-1.5" aria-label="Quick date ranges">
+                {([
+                  ["today", "Today"],
+                  ["week", "7 days"],
+                  ["month", "This month"],
+                  ["all", "All dates"],
+                ] as const).map(([preset, label]) => {
+                  const active =
+                    preset === "all"
+                      ? !from && !to
+                      : preset === "today"
+                        ? from === indiaDateKey() && to === indiaDateKey()
+                        : preset === "week"
+                          ? from === shiftDateKey(indiaDateKey(), -6) &&
+                            to === indiaDateKey()
+                          : from === `${indiaDateKey().slice(0, 7)}-01` &&
+                            to === indiaDateKey();
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => applyDatePreset(preset)}
+                      className={`rounded-full border px-3 py-1.5 text-[10px] font-bold transition duration-200 ${
+                        active
+                          ? "border-indigo-200 bg-indigo-50 text-indigo-700 shadow-sm dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-200"
+                          : "border-slate-200 bg-white text-slate-500 hover:border-indigo-200 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                      }`}
+                    >
+                      {label}
+                    </button>
                   );
+                })}
+              </div>
+            )}
+          </div>
 
-                  if (found) {
-                    setPartyType(found.type);
-                  }
-                }}
-                className={inputClass}
-              >
-                <option value="">All parties</option>
-                {parties.map((party) => (
-                  <option
-                    key={`${party.type}-${party.id}`}
-                    value={party.id}
-                  >
-                    {party.name} ({party.type.toLowerCase()})
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {supportsDateFilter && (
+              <>
+                <label className={labelClass}>
+                  From date
+                  <input
+                    type="date"
+                    value={from}
+                    max={to || undefined}
+                    onChange={(event) => setFrom(event.target.value)}
+                    className={inputClass}
+                  />
+                </label>
+                <label className={labelClass}>
+                  To date
+                  <input
+                    type="date"
+                    value={to}
+                    min={from || undefined}
+                    onChange={(event) => setTo(event.target.value)}
+                    className={inputClass}
+                  />
+                </label>
+              </>
+            )}
+
+            {supportsPartyFilter && (
+              <label className={labelClass}>
+                {kind === "payroll" || kind === "attendance"
+                  ? "Employee"
+                  : kind === "purchases" || kind === "purchase-payments"
+                    ? "Purchase supplier"
+                    : kind === "inventory" || kind === "movements"
+                      ? "Supplier"
+                      : "Customer"}
+                <select
+                  value={partyId}
+                  disabled={parties.length === 0}
+                  onChange={(event) => setPartyId(event.target.value)}
+                  className={inputClass}
+                >
+                  <option value="">
+                    {kind === "payroll" || kind === "attendance"
+                      ? "All employees"
+                      : kind === "purchases" ||
+                          kind === "purchase-payments" ||
+                          kind === "inventory" ||
+                          kind === "movements"
+                        ? "All suppliers"
+                        : "All customers"}
                   </option>
-                ))}
-              </select>
-            </label>
+                  {parties.map((party) => (
+                    <option key={`${party.type}-${party.id}`} value={party.id}>
+                      {party.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
 
-            {/* PAYMENT STATUS */}
-            <label className={labelClass}>
-              Payment status
-              <select
-                value={paymentStatus}
-                onChange={(event) => setPaymentStatus(event.target.value)}
-                disabled={!isMoney}
-                className={inputClass}
-              >
-                <option value="">All statuses</option>
-                <option value="PAID">Paid</option>
-                <option value="PARTIAL">Partial</option>
-                <option value="UNPAID">Unpaid</option>
-              </select>
-            </label>
+            {isMoney && (
+              <label className={labelClass}>
+                Payment status
+                <select
+                  value={paymentStatus}
+                  onChange={(event) => setPaymentStatus(event.target.value)}
+                  className={inputClass}
+                >
+                  <option value="">All statuses</option>
+                  <option value="PAID">Paid</option>
+                  <option value="PARTIAL">Partial</option>
+                  <option value="UNPAID">Unpaid</option>
+                </select>
+              </label>
+            )}
 
-            {/* GSTIN */}
-            <label className={labelClass}>
-              GSTIN / GST number
-              <input
-                value={gstin}
-                onChange={(event) => setGstin(event.target.value)}
-                placeholder={
-                  kind === "purchases" || kind === "purchase-payments"
-                    ? "Enter vendor GSTIN"
-                    : "Available for purchase vendors"
-                }
-                disabled={kind !== "purchases" && kind !== "purchase-payments"}
-                className={inputClass}
-              />
-              {(kind === "purchases" || kind === "purchase-payments") && (
-                <span className="mt-1 block text-[10px] font-normal text-slate-400">
-                  Filter purchase records by vendor GST number.
-                </span>
-              )}
-            </label>
+            {supportsGstinFilter && (
+              <label className={labelClass}>
+                Supplier GSTIN
+                <input
+                  value={gstin}
+                  onChange={(event) => setGstin(event.target.value)}
+                  placeholder="Enter GSTIN"
+                  className={inputClass}
+                />
+              </label>
+            )}
 
-            {/* MATERIAL */}
-            <label className={labelClass}>
-              Material
-              <select
-                value={material}
-                onChange={(event) => setMaterial(event.target.value)}
-                disabled={!supportsMaterialFilter}
-                className={inputClass}
-              >
-                <option value="">All materials</option>
-                {materials.map((item) => (
-                  <option key={item.id} value={item.name}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {supportsMaterialFilter && (
+              <label className={labelClass}>
+                Material
+                <select
+                  value={material}
+                  onChange={(event) => setMaterial(event.target.value)}
+                  className={inputClass}
+                >
+                  <option value="">All materials</option>
+                  {materials.map((item) => (
+                    <option key={item.id} value={item.name}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
 
-            {/* SEARCH */}
-            <label className={`${labelClass} sm:col-span-2`}>
+            <label className={`${labelClass} ${supportsDateFilter ? "xl:col-span-2" : ""}`}>
               Search records
               <div className="relative">
                 <Search
@@ -648,7 +749,7 @@ export default function ReportsWorkspace({
                 <input
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search invoice, reference, unit code or party..."
+                  placeholder="Search a name, invoice, reference or status..."
                   className={`${inputClass} pl-10`}
                 />
                 {search && (
@@ -666,10 +767,12 @@ export default function ReportsWorkspace({
           </div>
 
           {/* FORM FOOTER */}
-          <div className="mt-6 flex flex-col gap-4 border-t border-slate-100 pt-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="mt-6 flex flex-col gap-4 border-t border-slate-100 pt-5 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
             <p className="flex items-center gap-2 text-xs leading-5 text-slate-400">
-              <CalendarDays size={15} className="shrink-0" />
-              Leave dates empty to include all available records.
+              <Sparkles size={14} className="shrink-0 text-indigo-400" />
+              {supportsDateFilter
+                ? "Leave dates empty to include all available records."
+                : "This report includes all available records."}
             </p>
 
             <div className="flex flex-col-reverse gap-2 sm:flex-row">
@@ -677,7 +780,7 @@ export default function ReportsWorkspace({
                 type="button"
                 onClick={resetFilters}
                 disabled={pending}
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-600 transition-all duration-200 hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50"
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-600 transition-all duration-200 hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
               >
                 <RefreshCw size={15} />
                 Reset filters
@@ -686,7 +789,7 @@ export default function ReportsWorkspace({
               <button
                 type="submit"
                 disabled={pending}
-                className="inline-flex h-11 min-w-44 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 px-5 text-sm font-bold text-white shadow-md shadow-indigo-200 transition-all duration-200 hover:-translate-y-0.5 hover:from-indigo-700 hover:to-blue-700 hover:shadow-lg disabled:cursor-wait disabled:opacity-70"
+                className="inline-flex h-11 min-w-44 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 via-indigo-600 to-blue-600 px-5 text-sm font-bold text-white shadow-lg shadow-indigo-500/20 transition duration-300 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-indigo-500/25 disabled:cursor-wait disabled:opacity-70"
               >
                 {pending ? (
                   <>
@@ -717,7 +820,7 @@ export default function ReportsWorkspace({
 
       {/* REPORT GENERATION LOADER */}
       {pending && (
-        <section className="overflow-hidden rounded-2xl border border-indigo-100 bg-white p-8 shadow-sm">
+        <section className="overflow-hidden rounded-3xl border border-indigo-100 bg-white p-8 shadow-xl shadow-indigo-100/40 dark:border-slate-800 dark:bg-slate-900">
           <div className="mx-auto flex max-w-sm flex-col items-center text-center">
             <div className="relative mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
               <FileSpreadsheet size={28} />
@@ -745,63 +848,97 @@ export default function ReportsWorkspace({
         </section>
       )}
 
+      {!result && !pending && (
+        <section className="relative isolate overflow-hidden rounded-3xl border border-slate-200/80 bg-gradient-to-br from-white via-indigo-50/30 to-cyan-50/40 p-6 shadow-sm motion-safe:animate-[dashboard-enter_500ms_ease-out_both] sm:p-8 dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/30">
+          <div className="pointer-events-none absolute -right-12 -top-20 size-64 rounded-full bg-indigo-200/20 blur-3xl dark:bg-indigo-500/10" />
+          <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center">
+            <div className={`flex size-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br ${activeOption?.color ?? "from-indigo-500 to-blue-600"} text-white shadow-xl shadow-indigo-900/15`}>
+              <ActiveReportIcon size={25} />
+            </div>
+            <div className="max-w-2xl">
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-indigo-600 dark:text-indigo-300">
+                Your next insight
+              </p>
+              <h2 className="mt-1 text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+                Build your {activeTitle.toLowerCase()} report
+              </h2>
+              <p className="mt-1.5 text-sm leading-6 text-slate-500 dark:text-slate-400">
+                {supportsDateFilter
+                  ? "Choose a quick date range or refine the filters above. Your report preview will appear here."
+                  : "Set any available filters above. Your report preview will appear here."}
+              </p>
+            </div>
+            <div className="sm:ml-auto">
+              <div className="flex items-center gap-2 rounded-2xl border border-white/80 bg-white/80 px-4 py-3 text-xs font-semibold text-slate-600 shadow-sm backdrop-blur dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-300">
+                <span className="flex size-8 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-300">
+                  <FileSpreadsheet size={16} />
+                </span>
+                Export includes every column
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* REPORT PREVIEW */}
       {result && !pending && (
         <section
           id="report-print"
-          className="report-result space-y-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7"
+          className="report-result overflow-hidden rounded-[2rem] border border-slate-200/80 bg-white shadow-2xl shadow-slate-300/25 motion-safe:animate-[dashboard-enter_420ms_ease-out_both] dark:border-slate-800 dark:bg-slate-900 dark:shadow-black/20"
         >
-          {/* REPORT HEADER */}
-          <div className="flex flex-col justify-between gap-5 border-b border-slate-200 pb-6 sm:flex-row sm:items-start">
-            <div>
-              <div className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide text-emerald-700">
+          <div className="relative isolate overflow-hidden bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 px-5 py-6 text-white sm:px-7 sm:py-8">
+            <div className="pointer-events-none absolute -right-16 -top-24 size-72 rounded-full bg-indigo-500/20 blur-3xl" />
+            <div className="pointer-events-none absolute bottom-0 left-1/3 h-24 w-1/2 bg-gradient-to-r from-transparent via-cyan-400/10 to-transparent blur-2xl" />
+            <div className="relative flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
+              <div>
+                <div className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-emerald-300/20 bg-emerald-300/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-200">
                 <CheckCircle2 size={14} />
                 Report ready
               </div>
-
-              <h2 className="text-2xl font-bold tracking-tight text-slate-950">
-                NEXLITE Wires & Cables
-              </h2>
-
-              <p className="mt-1 text-lg font-semibold text-slate-700">
-                {result.title}
-              </p>
-
-              <p className="mt-2 text-xs text-slate-400">
-                Generated{" "}
-                {new Date(result.generatedAt).toLocaleString("en-IN")}
-              </p>
-
-              {(result.filters.from || result.filters.to) && (
-                <p className="mt-1 text-xs text-slate-500">
-                  Reporting period: {result.filters.from || "Beginning"} to{" "}
-                  {result.filters.to || "Present"}
+                <p className="text-xs font-semibold text-indigo-200">
+                  NEXLITE WIRES &amp; CABLES
                 </p>
-              )}
-            </div>
+                <h2 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
+                  {result.title}
+                </h2>
+                <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-slate-300">
+                  <span>
+                    Generated {new Date(result.generatedAt).toLocaleString("en-IN")}
+                  </span>
+                  {(result.filters.from || result.filters.to) && (
+                    <span>
+                      Period: {result.filters.from || "Beginning"} —{" "}
+                      {result.filters.to || "Present"}
+                    </span>
+                  )}
+                  <span>{result.rows.length.toLocaleString("en-IN")} records</span>
+                </div>
+              </div>
 
-            <div className="no-print flex flex-wrap gap-2">
-              {canExport && (
+              <div className="no-print flex flex-wrap gap-2">
+                {canExport && (
+                  <button
+                    type="button"
+                    onClick={downloadExcel}
+                    className="inline-flex h-11 items-center gap-2 rounded-xl bg-white px-4 text-sm font-bold text-indigo-950 shadow-lg shadow-black/10 transition duration-200 hover:-translate-y-0.5 hover:bg-cyan-50"
+                  >
+                    <FileSpreadsheet size={16} />
+                    Export Excel
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={downloadExcel}
-                  className="inline-flex h-10 items-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-bold text-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-indigo-700 hover:shadow-md"
+                  onClick={() => setResult(null)}
+                  className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-4 text-sm font-semibold text-white transition hover:bg-white/10"
                 >
-                  <FileSpreadsheet size={16} />
-                  Export Excel workbook
+                  <X size={15} />
+                  Close
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setResult(null)}
-                className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-600 transition hover:bg-slate-50"
-              >
-                <X size={15} />
-                Close
-              </button>
+              </div>
             </div>
           </div>
 
+          <div className="space-y-6 p-5 sm:p-7">
           {/* SUMMARY */}
           <div>
             <div className="mb-3 flex items-center gap-2">
@@ -815,19 +952,20 @@ export default function ReportsWorkspace({
               {result.summary.map((item, index) => (
                 <div
                   key={item.label}
-                  className="group rounded-xl border border-slate-100 bg-gradient-to-br from-slate-50 to-white p-4 transition-all duration-200 hover:-translate-y-1 hover:border-indigo-100 hover:shadow-md dark:border-slate-800 dark:bg-none dark:bg-slate-800 dark:hover:border-indigo-700"
+                  className="group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-gradient-to-br from-white to-slate-50 p-4 shadow-sm transition duration-300 hover:-translate-y-1 hover:border-indigo-200 hover:shadow-lg dark:border-slate-800 dark:from-slate-900 dark:to-slate-800/80 dark:hover:border-indigo-800"
                 >
+                  <span className={`absolute -right-5 -top-5 size-20 rounded-full blur-2xl transition-opacity group-hover:opacity-100 ${index % 2 === 0 ? "bg-indigo-200/40 opacity-60 dark:bg-indigo-500/15" : "bg-cyan-200/40 opacity-60 dark:bg-cyan-500/15"}`} />
                   <p className="text-xs font-semibold text-slate-500">
                     {item.label}
                   </p>
 
-                  <p className="mt-2 break-words text-xl font-bold tracking-tight text-slate-900">
+                  <p className="relative mt-2 break-words text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
                     {moneyish(item.value)}
                   </p>
 
                   <div
-                    className={`mt-3 h-1 w-10 rounded-full transition-all duration-300 group-hover:w-full ${
-                      index % 2 === 0 ? "bg-indigo-500" : "bg-blue-500"
+                    className={`mt-4 h-1 w-10 rounded-full transition-all duration-300 group-hover:w-16 ${
+                      index % 2 === 0 ? "bg-gradient-to-r from-indigo-500 to-blue-500" : "bg-gradient-to-r from-cyan-500 to-teal-400"
                     }`}
                   />
                 </div>
@@ -837,11 +975,11 @@ export default function ReportsWorkspace({
 
           {/* REPORT NOTE */}
           {result.note && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
-              <p className="text-xs font-semibold text-amber-800">
+            <div className="rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50 to-white px-4 py-3 dark:border-amber-900/60 dark:from-amber-950/30 dark:to-slate-900">
+              <p className="text-xs font-semibold text-amber-800 dark:text-amber-200">
                 Report note
               </p>
-              <p className="mt-1 text-xs leading-5 text-amber-700">
+              <p className="mt-1 text-xs leading-5 text-amber-700 dark:text-amber-200">
                 {result.note}
               </p>
             </div>
@@ -849,18 +987,18 @@ export default function ReportsWorkspace({
 
           {/* CHART */}
           {chartData.length > 0 && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+            <div className="rounded-3xl border border-slate-200/80 bg-gradient-to-br from-white to-slate-50/70 p-4 shadow-sm sm:p-5 dark:border-slate-800 dark:from-slate-900 dark:to-slate-950/70">
               <div className="mb-4 flex items-center justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">
                     Report breakdown
                   </h3>
                   <p className="mt-1 text-xs text-slate-400">
-                    Visual representation of your report data
+                    A visual breakdown of the generated records
                   </p>
                 </div>
 
-                <div className="rounded-lg bg-indigo-50 p-2 text-indigo-600">
+                <div className="rounded-xl bg-indigo-50 p-2.5 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300">
                   <BarChart3 size={18} />
                 </div>
               </div>
@@ -896,7 +1034,7 @@ export default function ReportsWorkspace({
                     />
 
                     <Tooltip
-                      cursor={{ fill: "#eef2ff" }}
+                      cursor={{ fill: "#eef2ff", opacity: 0.7 }}
                       formatter={(value) =>
                         Number(value).toLocaleString("en-IN")
                       }
@@ -932,19 +1070,19 @@ export default function ReportsWorkspace({
                 </p>
               </div>
 
-              <span className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-600">
+              <span className="rounded-full border border-indigo-100 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 dark:border-indigo-900 dark:bg-indigo-950/50 dark:text-indigo-200">
                 {result.rows.length.toLocaleString("en-IN")} records
               </span>
             </div>
 
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <div className="overflow-x-auto rounded-2xl border border-slate-200/80 shadow-sm dark:border-slate-800">
               <table className="w-full min-w-[850px] border-collapse text-left text-xs">
-                <thead className="bg-slate-50">
+                <thead className="bg-slate-50/90 dark:bg-slate-800/80">
                   <tr>
                     {previewColumns.map(({ column }) => (
                       <th
                         key={column}
-                        className="whitespace-nowrap border-b border-slate-200 px-4 py-3 font-bold uppercase tracking-wide text-slate-500"
+                        className="whitespace-nowrap border-b border-slate-200 px-4 py-3.5 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500 dark:border-slate-700 dark:text-slate-300"
                       >
                         {column}
                       </th>
@@ -957,12 +1095,12 @@ export default function ReportsWorkspace({
                     result.rows.map((row, index) => (
                       <tr
                         key={index}
-                        className="border-b border-slate-100 transition-colors duration-150 last:border-0 hover:bg-indigo-50/40"
+                        className="border-b border-slate-100 transition-colors duration-200 last:border-0 hover:bg-indigo-50/50 dark:border-slate-800 dark:hover:bg-indigo-950/30"
                       >
                         {previewColumns.map(({ index: cellIndex }) => (
                           <td
                             key={cellIndex}
-                            className="whitespace-nowrap px-4 py-3 text-slate-700"
+                            className="whitespace-nowrap px-4 py-3.5 font-medium text-slate-700 dark:text-slate-200"
                           >
                             {String(row[cellIndex] ?? "")}
                           </td>
@@ -976,10 +1114,10 @@ export default function ReportsWorkspace({
                         className="px-4 py-16 text-center"
                       >
                         <div className="mx-auto flex max-w-xs flex-col items-center">
-                          <div className="mb-3 rounded-2xl bg-slate-100 p-4 text-slate-400">
+                          <div className="mb-3 rounded-2xl bg-slate-100 p-4 text-slate-400 dark:bg-slate-800">
                             <FileSpreadsheet size={26} />
                           </div>
-                          <p className="font-semibold text-slate-700">
+                          <p className="font-semibold text-slate-700 dark:text-slate-200">
                             No records found
                           </p>
                           <p className="mt-1 text-xs leading-5 text-slate-400">
@@ -996,12 +1134,13 @@ export default function ReportsWorkspace({
           </div>
 
           {/* REPORT FOOTER */}
-          <div className="flex flex-col justify-between gap-2 border-t border-slate-100 pt-4 text-[10px] text-slate-400 sm:flex-row">
+          <div className="flex flex-col justify-between gap-2 border-t border-slate-100 pt-4 text-[10px] text-slate-400 sm:flex-row dark:border-slate-800">
             <p>NEXLITE Wires & Cables · Internal business report</p>
             <p>
               End of report ·{" "}
               {result.rows.length.toLocaleString("en-IN")} detail rows
             </p>
+          </div>
           </div>
         </section>
       )}

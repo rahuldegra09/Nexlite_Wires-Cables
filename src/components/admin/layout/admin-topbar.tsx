@@ -49,6 +49,7 @@ import {
 
 type Props = {
   userName: string;
+  userEmail: string;
   userRole: string;
   theme: "dark" | "light";
   onToggleTheme: () => void;
@@ -115,6 +116,7 @@ function AlertActionButton({
 
 export default function AdminTopbar({
   userName,
+  userEmail,
   userRole,
   theme,
   onToggleTheme,
@@ -136,6 +138,7 @@ export default function AdminTopbar({
   const searchRef = useRef<HTMLInputElement>(null);
   const mobileSearchRef = useRef<HTMLInputElement>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
+  const profileContainerRef = useRef<HTMLDivElement>(null);
   const mobileSearchPanelRef = useRef<HTMLDivElement>(null);
 
   const refreshNotifications = useCallback(async () => {
@@ -181,6 +184,53 @@ export default function AdminTopbar({
       .map((part) => part[0])
       .join("")
       .toUpperCase() || "N";
+  const profilePalette =
+    theme === "dark"
+      ? {
+          trigger:
+            "border-white/10 bg-white/5 text-slate-100 hover:border-white/20 hover:bg-white/10",
+          chevron: "text-slate-300",
+          avatar: "ring-white/20",
+          panel:
+            "border-white/10 bg-slate-950/90 text-slate-100 shadow-[0_24px_70px_rgba(2,6,23,0.5)]",
+          header: "border-white/10 bg-slate-900/65",
+          avatarCard:
+            "border-emerald-200/20 bg-emerald-300/10 text-emerald-100",
+          name: "text-white",
+          email: "text-slate-300",
+          role: "border-emerald-200/20 bg-emerald-300/10 text-emerald-100",
+          action: "text-slate-100 hover:bg-white/5",
+          actionIcon: "bg-emerald-400/10 text-emerald-200",
+          actionDescription: "text-slate-400",
+          arrow: "text-slate-400 group-hover:text-emerald-200",
+          divider: "border-white/10",
+          logout:
+            "text-rose-200 hover:bg-rose-400/10 focus-visible:ring-rose-300/70 focus-visible:ring-offset-slate-950",
+          focus: "focus-visible:ring-emerald-300/70 focus-visible:ring-offset-slate-950",
+        }
+      : {
+          trigger:
+            "border-slate-900/10 bg-white/75 text-[#0f172a] hover:border-emerald-700/20 hover:bg-white",
+          chevron: "text-[#475569]",
+          avatar: "ring-white",
+          panel:
+            "border-slate-900/10 bg-white/95 text-[#1e293b] shadow-[0_24px_70px_rgba(15,23,42,0.18)]",
+          header: "border-slate-900/10 bg-slate-50/80",
+          avatarCard:
+            "border-emerald-700/15 bg-emerald-600/10 text-[#047857]",
+          name: "text-[#0f172a]",
+          email: "text-[#475569]",
+          role: "border-emerald-700/15 bg-emerald-600/10 text-[#047857]",
+          action: "text-[#0f172a] hover:bg-slate-900/5",
+          actionIcon: "bg-emerald-600/10 text-[#047857]",
+          actionDescription: "text-[#64748b]",
+          arrow: "text-[#64748b] group-hover:text-[#047857]",
+          divider: "border-slate-900/10",
+          logout:
+            "text-rose-700 hover:bg-rose-50 focus-visible:ring-rose-600/70 focus-visible:ring-offset-white",
+          focus: "focus-visible:ring-emerald-700/70 focus-visible:ring-offset-white",
+        };
+  const profileFocusStyles = `focus-visible:outline-none focus-visible:ring-2 ${profilePalette.focus} focus-visible:ring-offset-2`;
 
   useEffect(() => {
     const query = searchQuery.trim();
@@ -249,6 +299,22 @@ export default function AdminTopbar({
       window.removeEventListener("pointerdown", onPointerDown);
     };
   }, []);
+
+  useEffect(() => {
+    if (!profileOpen) return;
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !profileContainerRef.current?.contains(event.target)
+      ) {
+        setProfileOpen(false);
+      }
+    };
+
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => window.removeEventListener("pointerdown", onPointerDown);
+  }, [profileOpen]);
 
   const openMobileSearch = () => {
     setSearchOpen(true);
@@ -704,51 +770,113 @@ export default function AdminTopbar({
           </button>
 
           {/* PROFILE */}
-          <div className="relative">
+          <div ref={profileContainerRef} className="relative">
             <button
+              id="admin-account-trigger"
               type="button"
               onClick={() => {
                 setProfileOpen((value) => !value);
                 setNotificationOpen(false);
               }}
-              aria-label="Open account menu"
+              aria-label={
+                profileOpen
+                  ? "Close account menu"
+                  : `Open account menu for ${userName}`
+              }
+              aria-haspopup="true"
+              aria-controls={profileOpen ? "admin-account-menu" : undefined}
               aria-expanded={profileOpen}
-              className="group flex items-center gap-2 rounded-full p-1 transition hover:bg-slate-100 dark:hover:bg-white/10"
+              className={`group flex h-10 items-center gap-2 rounded-full border px-1.5 pr-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 ${profilePalette.focus} focus-visible:ring-offset-2 ${
+                profilePalette.trigger
+              }`}
             >
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 text-xs font-bold text-white shadow-md shadow-indigo-950/15 ring-2 ring-white transition duration-200 group-hover:scale-105 group-hover:ring-indigo-200 dark:ring-slate-950 dark:group-hover:ring-indigo-400/30">
+              <span
+                className={`grid size-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-emerald-700 to-teal-900 text-[11px] font-bold text-white shadow-sm ring-2 transition duration-200 group-hover:scale-105 ${
+                  profilePalette.avatar
+                }`}
+              >
                 {initials}
-              </div>
-              <ChevronDown size={15} className={`hidden text-slate-500 transition-transform dark:text-slate-300 sm:block ${profileOpen ? "rotate-180" : ""}`} />
+              </span>
+              <span className="hidden max-w-24 truncate sm:inline">
+                {userName.split(" ")[0]}
+              </span>
+              <ChevronDown
+                size={15}
+                className={`hidden transition-transform sm:block ${profilePalette.chevron} ${
+                  profileOpen ? "rotate-180" : ""
+                }`}
+              />
             </button>
 
             {profileOpen && (
-              <div className="absolute right-0 top-12 z-50 w-72 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_24px_70px_-24px_rgba(15,23,42,0.42)] dark:border-white/10 dark:bg-slate-900">
-                <div className="relative overflow-hidden bg-gradient-to-br from-slate-950 via-indigo-950 to-violet-900 p-4 text-white">
-                  <div aria-hidden="true" className="absolute -right-7 -top-10 size-28 rounded-full bg-indigo-400/20 blur-2xl" />
+              <div
+                id="admin-account-menu"
+                aria-labelledby="admin-account-trigger"
+                className={`absolute right-0 top-[calc(100%+0.75rem)] z-[80] w-[min(22rem,calc(100vw-1.5rem))] overflow-hidden rounded-[24px] border backdrop-blur-2xl ${profilePalette.panel}`}
+              >
+                <div
+                  className={`relative overflow-hidden border-b p-5 ${profilePalette.header}`}
+                >
+                  <div
+                    aria-hidden="true"
+                    className={`absolute -right-7 -top-8 size-32 rounded-full blur-3xl ${
+                      theme === "dark" ? "bg-emerald-400/10" : "bg-emerald-500/10"
+                    }`}
+                  />
                   <div className="relative flex items-center gap-3">
-                    <div className="grid size-11 shrink-0 place-items-center rounded-2xl border border-white/15 bg-white/10 text-sm font-bold shadow-inner">
+                    <div
+                      className={`grid size-14 shrink-0 place-items-center rounded-2xl border text-sm font-bold shadow-inner ${profilePalette.avatarCard}`}
+                    >
                       {initials}
                     </div>
-                  <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-white">{userName}</p>
-                      <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-indigo-200">{userRole}</p>
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className={`truncate text-sm font-semibold ${profilePalette.name}`}
+                      >
+                        {userName}
+                      </p>
+                      <p
+                        title={userEmail}
+                        className={`mt-0.5 truncate text-xs ${profilePalette.email}`}
+                      >
+                        {userEmail}
+                      </p>
+                      <span
+                        className={`mt-2 inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[10px] font-bold uppercase tracking-[0.12em] ${profilePalette.role}`}
+                      >
+                        <ShieldCheck className="size-3" />
+                        {userRole}
+                      </span>
                     </div>
                   </div>
                 </div>
-                <div className="space-y-1 p-2">
+                <div className="p-2.5">
                   <Link
                     href="/admin/profile"
                     onClick={() => setProfileOpen(false)}
-                    className="group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-indigo-50 hover:text-indigo-700 dark:text-slate-200 dark:hover:bg-indigo-400/10 dark:hover:text-indigo-200"
+                    className={`group flex items-center gap-3 rounded-2xl px-3 py-3 text-sm font-semibold transition-colors ${profilePalette.action} ${profileFocusStyles}`}
                   >
-                    <span className="grid size-9 place-items-center rounded-xl bg-indigo-50 text-indigo-600 transition group-hover:scale-105 dark:bg-indigo-400/10 dark:text-indigo-300">
-                      <Building2 className="size-4" />
+                    <span
+                      className={`grid size-10 shrink-0 place-items-center rounded-xl ${profilePalette.actionIcon}`}
+                    >
+                      <Building2 className="size-[18px]" />
                     </span>
-                    <span className="flex-1">Company profile</span>
-                    <ArrowUpRight className="size-4 text-slate-400 transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-indigo-500" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block">Company profile</span>
+                      <span
+                        className={`mt-0.5 block truncate text-xs font-normal ${profilePalette.actionDescription}`}
+                      >
+                        Business details and tax settings
+                      </span>
+                    </span>
+                    <ArrowUpRight
+                      className={`size-4 shrink-0 transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 ${profilePalette.arrow}`}
+                    />
                   </Link>
-                  <div className="border-t border-slate-100 pt-2 dark:border-white/10">
-                    <LogoutButton />
+                  <div className={`mt-2 border-t pt-2 ${profilePalette.divider}`}>
+                    <LogoutButton
+                      className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${profilePalette.logout} ${profileFocusStyles}`}
+                    />
                   </div>
                 </div>
               </div>

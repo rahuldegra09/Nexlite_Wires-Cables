@@ -58,6 +58,7 @@ type Props = {
   kind: PaymentKind;
   documents: PaymentDocument[];
   recentPayments: PaymentHistoryEntry[];
+  initialDocumentId?: string;
   summary: {
     outstanding: number;
     openCount: number;
@@ -92,6 +93,7 @@ export default function PaymentRegister({
   kind,
   documents,
   recentPayments,
+  initialDocumentId,
   summary,
 }: Props) {
   const router = useRouter();
@@ -113,9 +115,17 @@ export default function PaymentRegister({
   const entity = isSales ? "invoice" : "purchase";
   const pageTitle = isSales ? "Customer Receipts" : "Supplier Payments";
   const [query, setQuery] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(() =>
+    documents.some((document) => document.id === initialDocumentId)
+      ? initialDocumentId ?? null
+      : null,
+  );
   const [amount, setAmount] = useState("");
-  const [paidAt, setPaidAt] = useState("");
+  const [paidAt, setPaidAt] = useState(() =>
+    documents.some((document) => document.id === initialDocumentId)
+      ? localToday()
+      : "",
+  );
   const [paymentMethod, setPaymentMethod] = useState("CASH");
   const [referenceNumber, setReferenceNumber] = useState("");
   const [notes, setNotes] = useState("");

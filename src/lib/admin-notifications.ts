@@ -132,12 +132,11 @@ export async function getAdminNotifications(
           select: {
             id: true,
             referenceNumber: true,
-            vendorNameSnapshot: true,
+            supplierNameSnapshot: true,
             purchaseDate: true,
             subtotal: true,
             amountPaid: true,
-            purchaseParty: { select: { name: true } },
-            purchaseVendor: { select: { name: true } },
+            supplier: { select: { name: true } },
           },
           orderBy: { purchaseDate: "asc" },
           take: 8,
@@ -228,10 +227,9 @@ export async function getAdminNotifications(
         category: "Purchases" as const,
         severity: "info" as const,
         title: `Purchase payment pending · ${
-          purchase.purchaseVendor?.name ??
-          purchase.purchaseParty?.name ??
-          purchase.vendorNameSnapshot ??
-          "Vendor"
+          purchase.supplierNameSnapshot ??
+          purchase.supplier?.name ??
+          "Supplier"
         }`,
         detail: `${purchase.referenceNumber || purchase.purchaseDate.toLocaleDateString("en-IN")} · ${money.format(due)} remaining`,
         href: "/admin/purchases",

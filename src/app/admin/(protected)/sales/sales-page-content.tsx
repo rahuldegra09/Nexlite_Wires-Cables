@@ -20,11 +20,11 @@ async function SalesContent({ mode }: { mode: "overview" | "add-sale" }) {
   const [
     wireSizes,
     customers,
-    suppliers,
     warehouses,
     inventoryUnits,
     saleRows,
     companyProfile,
+    salesInvoiceProfile,
   ] = await Promise.all([
     prisma.wireSize.findMany({
       orderBy: [
@@ -49,17 +49,13 @@ async function SalesContent({ mode }: { mode: "overview" | "add-sale" }) {
     }),
 
     prisma.customer.findMany({
-      orderBy: { name: "asc" },
-    }),
-
-    prisma.supplier.findMany({
       where: { status: "ACTIVE" },
       orderBy: { name: "asc" },
     }),
 
     prisma.warehouse.findMany({
       where: { status: "ACTIVE" },
-      orderBy: { name: "asc" },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
     }),
 
     prisma.inventoryUnit.findMany({
@@ -77,7 +73,6 @@ async function SalesContent({ mode }: { mode: "overview" | "add-sale" }) {
     prisma.sale.findMany({
       orderBy: { saleDate: "desc" },
       include: {
-        supplier: true,
         items: {
           include: {
             wireSize: {
@@ -93,9 +88,36 @@ async function SalesContent({ mode }: { mode: "overview" | "add-sale" }) {
             },
           },
         },
+        salvageEntries: {
+          where: { sourceType: "TRADE_IN" },
+          select: {
+            material: true,
+            quantity: true,
+            unit: true,
+            creditAmount: true,
+          },
+        },
       },
     }),
-    prisma.companyProfile.findUnique({ where: { id: "default" } }),
+    prisma.companyProfile.findUnique({
+      where: { id: "default" },
+      select: {
+        companyName: true,
+        legalName: true,
+        gstin: true,
+        phone: true,
+        email: true,
+        address: true,
+        city: true,
+        postalCode: true,
+        declaration: true,
+        cgstRate: true,
+        sgstRate: true,
+        igstRate: true,
+        state: true,
+      },
+    }),
+    prisma.salesInvoiceProfile.findUnique({ where: { id: "default" } }),
   ]);
 
   const catalogue = wireSizes.map((size) => {
@@ -157,14 +179,36 @@ async function SalesContent({ mode }: { mode: "overview" | "add-sale" }) {
       invoiceNumber: sale.invoiceNumber,
       buyerType: sale.buyerType,
       customerName: sale.customerName,
-      supplierName: sale.supplier?.name ?? null,
       saleDate: sale.saleDate.toISOString(),
+      subtotal: Number(sale.subtotal),
+      discount: Number(sale.discount),
+      taxAmount: Number(sale.taxAmount),
       totalAmount: Number(sale.totalAmount),
       amountPaid: Number(sale.amountPaid),
       balanceDue: Number(sale.balanceDue),
       paymentStatus: sale.paymentStatus,
       itemSummary,
       quantityMeters,
+      tradeIns: sale.salvageEntries.map((entry) => ({
+        material: entry.material,
+        quantity: Number(entry.quantity),
+        unit: entry.unit,
+        creditAmount: Number(entry.creditAmount),
+      })),
+      items: sale.items.map((item) => {
+        const category = item.wireSize.configuration.category;
+        const core = item.wireSize.configuration.coreLabel
+          ? ` · ${item.wireSize.configuration.coreLabel}`
+          : "";
+
+        return {
+          id: item.id,
+          description: `${category.material.name} / ${category.name}${core} / ${item.wireSize.sizeMm.toString()} Sq mm`,
+          quantityMeters: Number(item.quantityMeters),
+          unitPrice: Number(item.unitPrice),
+          lineTotal: Number(item.lineTotal),
+        };
+      }),
     };
   });
 
@@ -255,33 +299,38 @@ async function SalesContent({ mode }: { mode: "overview" | "add-sale" }) {
         state: customer.state,
         postalCode: customer.postalCode,
       }))}
-      suppliers={suppliers.map((supplier) => ({
-        id: supplier.id,
-        name: supplier.name,
-        phone: supplier.phone,
-        email: supplier.email,
-        gstin: supplier.gstin,
-        address: supplier.address,
-        city: supplier.city,
-        state: supplier.state,
-        postalCode: supplier.postalCode,
-      }))}
       companyProfile={
         companyProfile
           ? {
               companyName: companyProfile.companyName,
+              legalName: companyProfile.legalName,
               gstin: companyProfile.gstin,
+              phone: companyProfile.phone,
+              email: companyProfile.email,
+              address: companyProfile.address,
+              city: companyProfile.city,
               cgstRate: Number(companyProfile.cgstRate),
               sgstRate: Number(companyProfile.sgstRate),
               igstRate: Number(companyProfile.igstRate),
               state: companyProfile.state,
-              legalName: companyProfile.legalName,
-              address: companyProfile.address,
-              city: companyProfile.city,
               postalCode: companyProfile.postalCode,
-              phone: companyProfile.phone,
-              email: companyProfile.email,
               declaration: companyProfile.declaration,
+            }
+          : null
+      }
+      salesInvoiceProfile={
+        salesInvoiceProfile
+          ? {
+              companyName: salesInvoiceProfile.companyName,
+              legalName: salesInvoiceProfile.legalName,
+              gstin: salesInvoiceProfile.gstin,
+              phone: salesInvoiceProfile.phone,
+              email: salesInvoiceProfile.email,
+              address: salesInvoiceProfile.address,
+              city: salesInvoiceProfile.city,
+              state: salesInvoiceProfile.state,
+              postalCode: salesInvoiceProfile.postalCode,
+              declaration: salesInvoiceProfile.declaration,
             }
           : null
       }

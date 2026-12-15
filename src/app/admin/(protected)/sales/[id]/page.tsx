@@ -23,7 +23,6 @@ async function InvoiceContent({ id }: { id: string }) {
       where: { id },
       include: {
         customer: true,
-        supplier: true,
         items: {
           include: {
             wireSize: {
@@ -41,6 +40,15 @@ async function InvoiceContent({ id }: { id: string }) {
             },
           },
         },
+        salvageEntries: {
+          where: { sourceType: "TRADE_IN" },
+          select: {
+            material: true,
+            quantity: true,
+            unit: true,
+            creditAmount: true,
+          },
+        },
         stockMovements: {
           include: {
             inventoryUnit: true,
@@ -55,8 +63,7 @@ async function InvoiceContent({ id }: { id: string }) {
 
   if (!sale) notFound();
 
-  const buyerParty =
-    sale.buyerType === "SUPPLIER" ? sale.supplier : sale.customer;
+  const buyerParty = sale.customer;
   const isWalkIn = sale.buyerType === "WALK_IN";
   const savedBillToAddress =
     sale.billToAddress ?? buyerParty?.address ?? null;
@@ -191,6 +198,12 @@ async function InvoiceContent({ id }: { id: string }) {
           deliveryTerms: sale.deliveryTerms,
           paymentMethod: sale.paymentMethod,
           paymentStatus: sale.paymentStatus,
+          tradeIns: sale.salvageEntries.map((entry) => ({
+            material: entry.material,
+            quantity: Number(entry.quantity),
+            unit: entry.unit,
+            creditAmount: Number(entry.creditAmount),
+          })),
           items: sale.items.map((item) => {
             const category = item.wireSize.configuration.category;
             const core = item.wireSize.configuration.coreLabel;
@@ -219,6 +232,7 @@ async function InvoiceContent({ id }: { id: string }) {
           }),
           subtotal: Number(sale.subtotal),
           discount: Number(sale.discount),
+          discountPercent: Number(sale.discountPercent),
           tradeInCredit: Number(sale.tradeInCredit),
           taxAmount: Number(sale.taxAmount),
           totalAmount: Number(sale.totalAmount),

@@ -131,13 +131,13 @@ export async function createSupplier(formData: FormData) {
     });
   } catch (error) {
     console.error("Create supplier failed:", error);
-    redirect("/admin/suppliers?error=create");
+    redirect("/admin/purchases/suppliers?error=create");
   }
 
-  revalidatePath("/admin/suppliers");
+  revalidatePath("/admin/purchases/suppliers");
   revalidatePath("/admin/dashboard");
 
-  redirect("/admin/suppliers?success=created");
+  redirect("/admin/purchases/suppliers?success=created");
 }
 
 export async function updateSupplier(formData: FormData) {
@@ -177,13 +177,13 @@ export async function updateSupplier(formData: FormData) {
     });
   } catch (error) {
     console.error("Update supplier failed:", error);
-    redirect("/admin/suppliers?error=update");
+    redirect("/admin/purchases/suppliers?error=update");
   }
 
-  revalidatePath("/admin/suppliers");
+  revalidatePath("/admin/purchases/suppliers");
   revalidatePath("/admin/dashboard");
 
-  redirect("/admin/suppliers?success=updated");
+  redirect("/admin/purchases/suppliers?success=updated");
 }
 
 export async function toggleSupplierStatus(formData: FormData) {
@@ -201,10 +201,10 @@ export async function toggleSupplierStatus(formData: FormData) {
     data: { status },
   });
 
-  revalidatePath("/admin/suppliers");
+  revalidatePath("/admin/purchases/suppliers");
   revalidatePath("/admin/dashboard");
 
-  redirect("/admin/suppliers?success=status");
+  redirect("/admin/purchases/suppliers?success=status");
 }
 
 export async function deleteSupplier(formData: FormData) {
@@ -220,8 +220,8 @@ export async function deleteSupplier(formData: FormData) {
     where: { id },
   });
 
-  revalidatePath("/admin/suppliers");
+  revalidatePath("/admin/purchases/suppliers");
   revalidatePath("/admin/dashboard");
 
-  redirect("/admin/suppliers?success=deleted");
+  redirect("/admin/purchases/suppliers?success=deleted");
 }

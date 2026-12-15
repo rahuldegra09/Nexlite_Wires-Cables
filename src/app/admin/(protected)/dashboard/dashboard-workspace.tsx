@@ -1,6 +1,12 @@
 "use client";
 
-import { useState, useTransition, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useState,
+  useTransition,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import AnimatedNumber from "@/components/admin/animated-number";
@@ -27,10 +33,12 @@ import {
   Recycle,
 } from "lucide-react";
 import {
-  Area,
-  AreaChart,
+  Bar,
   CartesianGrid,
   Cell,
+  ComposedChart,
+  Legend,
+  Line,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -114,7 +122,8 @@ const money = (amount: number) =>
 const compactNumber = (amount: number) =>
   new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(amount);
 
-const stockColors = ["#4f46e5", "#0f9f8f", "#f59e0b", "#8b5cf6", "#0ea5e9", "#f43f5e"];
+const stockColors = ["#0f766e", "#d97706", "#2563eb", "#64748b", "#0284c7", "#b45309"];
+const stockDepthColors = ["#134e4a", "#92400e", "#1e40af", "#334155", "#075985", "#78350f"];
 
 function Metric({
   label,
@@ -124,6 +133,7 @@ function Metric({
   tint,
   index,
   href,
+  trend,
 }: {
   label: string;
   value: ReactNode;
@@ -132,26 +142,32 @@ function Metric({
   tint: string;
   index: number;
   href?: string;
+  trend?: number[];
 }) {
   const content = (
     <article
-      className={`group relative flex h-full min-w-0 motion-safe:animate-[dashboard-enter_460ms_ease-out_both] items-start justify-between gap-4 overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 p-5 shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-xl dark:border-white/10 dark:bg-slate-900/90 sm:p-6 ${href ? "cursor-pointer hover:border-indigo-200" : ""}`}
+      className={`group relative flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white/95 p-5 shadow-sm transition duration-300 hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-lg motion-safe:animate-[dashboard-enter_460ms_ease-out_both] dark:border-white/10 dark:bg-slate-900/90 sm:p-5 ${href ? "cursor-pointer" : ""}`}
       style={{ animationDelay: `${index * 70}ms` }}
     >
-      <div className="min-w-0">
-        <p className="truncate text-xs font-semibold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400">
-          {label}
-        </p>
-        <p className="mt-3 truncate text-2xl font-extrabold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className={`grid size-8 shrink-0 place-items-center rounded-lg ${tint}`}>
+            <Icon size={15} />
+          </span>
+          <p className="truncate text-xs font-semibold text-slate-500 dark:text-slate-400">
+            {label}
+          </p>
+        </div>
+        {trend && trend.length > 1 && <MetricTrend values={trend} />}
+      </div>
+      <div className="mt-3 min-w-0">
+        <p className="truncate text-2xl font-extrabold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
           {value}
         </p>
         <p className="mt-2 truncate text-xs text-slate-500 dark:text-slate-400">
           {note}
         </p>
       </div>
-      <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl transition duration-300 group-hover:scale-105 ${tint}`}>
-        <Icon size={21} />
-      </span>
     </article>
   );
   return href ? (
@@ -160,6 +176,47 @@ function Metric({
     </Link>
   ) : (
     content
+  );
+}
+
+function MetricTrend({ values }: { values: number[] }) {
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const range = max - min || 1;
+  const points = values
+    .map((value, index) => {
+      const x = (index / (values.length - 1)) * 100;
+      const y = 27 - ((value - min) / range) * 22;
+      return `${x},${y}`;
+    })
+    .join(" ");
+
+  return (
+    <svg
+      viewBox="0 0 100 32"
+      role="img"
+      aria-label="Trend for the selected date range"
+      className="h-9 w-20 shrink-0 overflow-visible sm:w-24"
+    >
+      <polyline
+        points={points}
+        fill="none"
+        stroke="#6366f1"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {values.length > 0 && (
+        <circle
+          cx="100"
+          cy={27 - ((values[values.length - 1] - min) / range) * 22}
+          r="3"
+          fill="#6366f1"
+          stroke="white"
+          strokeWidth="1.5"
+        />
+      )}
+    </svg>
   );
 }
 
@@ -221,7 +278,16 @@ export default function DashboardWorkspace({
   const [isLoadingCustom, startCustomLoad] = useTransition();
   const [customData, setCustomData] = useState<PeriodData | null>(null);
   const [customError, setCustomError] = useState("");
+  const [chartAnimationsEnabled, setChartAnimationsEnabled] = useState(false);
   const router = useRouter();
+  useEffect(() => {
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const updatePreference = () =>
+      setChartAnimationsEnabled(!preference.matches);
+    updatePreference();
+    preference.addEventListener("change", updatePreference);
+    return () => preference.removeEventListener("change", updatePreference);
+  }, []);
   const now = new Date(generatedAt);
   const [customFrom, setCustomFrom] = useState(() =>
     new Date(
@@ -354,6 +420,22 @@ export default function DashboardWorkspace({
     }
   }
   const chartData = [...buckets.values()];
+  const invoiceTrendBuckets = new Map<string, number>(
+    chartData.map((bucket): [string, number] => [bucket.key, 0]),
+  );
+  for (const sale of selectedSales) {
+    const date = new Date(sale.date);
+    const key = dailyBuckets
+      ? `${date.getUTCFullYear()}-${date.getUTCMonth()}-${date.getUTCDate()}`
+      : `${date.getUTCFullYear()}-${date.getUTCMonth()}`;
+    if (invoiceTrendBuckets.has(key)) {
+      invoiceTrendBuckets.set(key, (invoiceTrendBuckets.get(key) ?? 0) + 1);
+    }
+  }
+  const chartDataWithInvoices = chartData.map((bucket) => ({
+    ...bucket,
+    invoices: invoiceTrendBuckets.get(bucket.key) ?? 0,
+  }));
 
   function applyCustomRange(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -602,6 +684,7 @@ export default function DashboardWorkspace({
           }
           icon={ShoppingCart}
           tint="bg-indigo-50 text-indigo-700 dark:bg-indigo-400/10 dark:text-indigo-300"
+          trend={chartData.map((bucket) => bucket.sales)}
         />
         <Metric
           index={1}
@@ -620,6 +703,7 @@ export default function DashboardWorkspace({
           }
           icon={ShoppingBag}
           tint="bg-violet-50 text-violet-700 dark:bg-violet-400/10 dark:text-violet-300"
+          trend={chartData.map((bucket) => bucket.purchases)}
         />
         <Metric
           index={2}
@@ -650,6 +734,7 @@ export default function DashboardWorkspace({
           icon={ReceiptText}
           tint="bg-cyan-50 text-cyan-700 dark:bg-cyan-400/10 dark:text-cyan-300"
           href="/admin/sales"
+          trend={chartData.map((bucket) => invoiceTrendBuckets.get(bucket.key) ?? 0)}
         />
         <Metric
           index={4}
@@ -674,10 +759,10 @@ export default function DashboardWorkspace({
               </span>
               <div>
                 <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                  Sales & purchases
+                  Sales, purchases & invoices
                 </h2>
                 <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                  Compare business activity over{" "}
+                  Revenue columns with invoice volume over{" "}
                   {period === "CUSTOM"
                     ? "the selected date range"
                     : period === "30D"
@@ -698,20 +783,10 @@ export default function DashboardWorkspace({
           </div>
           <div className="mt-5 h-[300px] w-full sm:h-[340px]">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart
-                data={chartData}
-                margin={{ top: 12, right: 10, left: -12, bottom: 0 }}
+              <ComposedChart
+                data={chartDataWithInvoices}
+                margin={{ top: 12, right: 4, left: -12, bottom: 0 }}
               >
-                <defs>
-                  <linearGradient id="overview-sales" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#6366f1" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="#6366f1" stopOpacity={0} />
-                  </linearGradient>
-                  <linearGradient id="overview-purchases" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#14b8a6" stopOpacity={0.22} />
-                    <stop offset="95%" stopColor="#14b8a6" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
                 <CartesianGrid
                   vertical={false}
                   stroke="var(--admin-chart-grid)"
@@ -725,6 +800,7 @@ export default function DashboardWorkspace({
                   minTickGap={dailyBuckets ? 28 : 10}
                 />
                 <YAxis
+                  yAxisId="revenue"
                   axisLine={false}
                   tickLine={false}
                   tick={{ fill: "var(--admin-chart-axis)", fontSize: 10 }}
@@ -736,6 +812,15 @@ export default function DashboardWorkspace({
                         : `₹${value}`
                   }
                   width={52}
+                />
+                <YAxis
+                  yAxisId="invoices"
+                  orientation="right"
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fill: "var(--admin-chart-axis)", fontSize: 10 }}
+                  allowDecimals={false}
+                  width={28}
                 />
                 <Tooltip
                   content={({ active, payload, label }) => {
@@ -750,11 +835,16 @@ export default function DashboardWorkspace({
                             key={String(entry.dataKey)}
                             className="flex items-center justify-between gap-5 py-0.5 text-slate-600 dark:text-slate-300"
                           >
-                            <span className={entry.dataKey === "sales" ? "text-indigo-600 dark:text-indigo-300" : "text-teal-600 dark:text-teal-300"}>
+                            <span
+                              style={{ color: String(entry.color) }}
+                              className="font-medium"
+                            >
                               {entry.name}
                             </span>
                             <span className="font-bold">
-                              {money(Number(entry.value ?? 0))}
+                              {entry.dataKey === "invoices"
+                                ? `${compactNumber(Number(entry.value ?? 0))} invoices`
+                                : money(Number(entry.value ?? 0))}
                             </span>
                           </p>
                         ))}
@@ -762,40 +852,47 @@ export default function DashboardWorkspace({
                     );
                   }}
                 />
-                <Area
-                  type="monotone"
+                <Legend
+                  verticalAlign="bottom"
+                  height={30}
+                  wrapperStyle={{ fontSize: 11, paddingTop: 10 }}
+                />
+                <Bar
+                  yAxisId="revenue"
                   dataKey="sales"
                   name="Sales"
-                  stroke="#6366f1"
-                  strokeWidth={2.5}
-                  fill="url(#overview-sales)"
-                  activeDot={{ r: 5, strokeWidth: 0 }}
-                  animationDuration={700}
+                  fill="#0f766e"
+                  radius={[5, 5, 0, 0]}
+                  maxBarSize={24}
+                  isAnimationActive={chartAnimationsEnabled}
+                  animationDuration={750}
                 />
-                <Area
-                  type="monotone"
+                <Bar
+                  yAxisId="revenue"
                   dataKey="purchases"
                   name="Purchases"
-                  stroke="#14b8a6"
-                  strokeWidth={2}
-                  fill="url(#overview-purchases)"
-                  activeDot={{ r: 5, strokeWidth: 0 }}
+                  fill="#d97706"
+                  radius={[5, 5, 0, 0]}
+                  maxBarSize={24}
+                  isAnimationActive={chartAnimationsEnabled}
                   animationDuration={850}
                 />
-              </AreaChart>
+                <Line
+                  yAxisId="invoices"
+                  type="monotone"
+                  dataKey="invoices"
+                  name="Invoices"
+                  stroke="#1e3a8a"
+                  strokeWidth={2.5}
+                  dot={{ r: 2.5, fill: "#1e3a8a", strokeWidth: 0 }}
+                  activeDot={{ r: 5, fill: "#1e3a8a", stroke: "white", strokeWidth: 2 }}
+                  isAnimationActive={chartAnimationsEnabled}
+                  animationDuration={900}
+                />
+              </ComposedChart>
             </ResponsiveContainer>
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-white/10">
-            <div className="flex items-center gap-5 text-xs text-slate-500 dark:text-slate-400">
-              <span className="inline-flex items-center gap-2">
-                <i className="h-2.5 w-2.5 rounded-full bg-indigo-500" />
-                Sales
-              </span>
-              <span className="inline-flex items-center gap-2">
-                <i className="h-2.5 w-2.5 rounded-full bg-teal-500" />
-                Purchases
-              </span>
-            </div>
             <div className="flex gap-4 text-xs">
               {canCreateSales && (
                 <Link href="/admin/sales/add-sale" className="font-semibold text-indigo-600 hover:underline dark:text-indigo-300">
@@ -826,27 +923,67 @@ export default function DashboardWorkspace({
                 </p>
               </div>
             </div>
-            <Link
-              href="/admin/inventory"
-              aria-label="Open inventory"
-              className="rounded-lg p-2 text-slate-400 transition hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-indigo-400/10 dark:hover:text-indigo-300"
-            >
-              <ArrowUpRight size={17} />
-            </Link>
+            <div className="flex items-center gap-2">
+              <div className="text-right">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  Total stock
+                </p>
+                <p className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  {compactNumber(inventory.meters)} m
+                </p>
+              </div>
+              <Link
+                href="/admin/inventory"
+                aria-label="Open inventory"
+                className="rounded-lg p-2 text-slate-500 transition hover:bg-emerald-50 hover:text-emerald-800 dark:text-slate-400 dark:hover:bg-emerald-400/10 dark:hover:text-emerald-200"
+              >
+                <ArrowUpRight size={17} />
+              </Link>
+            </div>
           </div>
-          <div className="relative mx-auto mt-3 h-[200px] w-full max-w-[320px]">
+          <div
+            role="img"
+            aria-label={`Current inventory by material: ${stockMix
+              .map((item) => `${item.name}, ${compactNumber(item.meters)} meters`)
+              .join("; ")}`}
+            className="mx-auto mt-3 h-[250px] w-full max-w-[340px] xl:h-[300px]"
+          >
             {stockMix.length ? (
               <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
+                <PieChart className="stock-pie-depth">
                   <Pie
                     data={stockMix}
                     dataKey="meters"
                     nameKey="name"
-                    innerRadius={62}
-                    outerRadius={88}
-                    paddingAngle={3}
+                    cx="50%"
+                    cy="58%"
+                    outerRadius={76}
+                    paddingAngle={2}
                     stroke="none"
+                    isAnimationActive={chartAnimationsEnabled}
                     animationDuration={850}
+                    animationEasing="ease-out"
+                  >
+                    {stockMix.map((item, index) => (
+                      <Cell
+                        key={`${item.name}-depth`}
+                        fill={stockDepthColors[index % stockDepthColors.length]}
+                      />
+                    ))}
+                  </Pie>
+                  <Pie
+                    data={stockMix}
+                    dataKey="meters"
+                    nameKey="name"
+                    cx="50%"
+                    cy="36%"
+                    outerRadius={76}
+                    paddingAngle={2}
+                    stroke="white"
+                    strokeWidth={1.5}
+                    isAnimationActive={chartAnimationsEnabled}
+                    animationDuration={850}
+                    animationEasing="ease-out"
                   >
                     {stockMix.map((item, index) => (
                       <Cell
@@ -857,6 +994,7 @@ export default function DashboardWorkspace({
                   </Pie>
                   <Tooltip
                     formatter={(value) => [`${compactNumber(Number(value))} m`, "On hand"]}
+                    wrapperStyle={{ zIndex: 20 }}
                     contentStyle={{
                       borderRadius: 12,
                       border: "1px solid var(--admin-border)",
@@ -868,23 +1006,10 @@ export default function DashboardWorkspace({
                 </PieChart>
               </ResponsiveContainer>
             ) : (
-              <div className="flex h-full items-center justify-center">
-                <div className="grid h-36 w-36 place-items-center rounded-full border-[18px] border-slate-100 text-center dark:border-slate-800">
-                  <span>
-                    <span className="block text-sm font-bold text-slate-700 dark:text-slate-200">No stock</span>
-                    <span className="mt-1 block text-xs text-slate-500">Add inventory to see the mix</span>
-                  </span>
-                </div>
-              </div>
-            )}
-            {stockMix.length > 0 && (
-              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                  Total stock
-                </span>
-                <span className="mt-1 text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-                  {compactNumber(inventory.meters)} m
-                </span>
+              <div className="flex h-full items-center justify-center text-center">
+                <p className="max-w-48 text-sm leading-6 text-slate-500 dark:text-slate-400">
+                  No stock on hand yet. Add inventory to see the material mix.
+                </p>
               </div>
             )}
           </div>
@@ -1083,11 +1208,11 @@ export default function DashboardWorkspace({
         {canViewPayroll && payroll && (
           <Link
             href="/admin/salary"
-            className="group min-w-0 rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50 via-white to-violet-50 p-5 shadow-sm transition duration-300 hover:-translate-y-0.5 hover:shadow-lg dark:border-indigo-400/15 dark:from-indigo-950/60 dark:via-slate-900 dark:to-violet-950/40"
+            className="group min-w-0 rounded-2xl border border-teal-100 bg-gradient-to-br from-teal-50 via-white to-amber-50 p-5 shadow-sm transition duration-300 hover:-translate-y-0.5 hover:shadow-lg dark:border-teal-400/15 dark:from-teal-950/50 dark:via-slate-900 dark:to-amber-950/20"
           >
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <span className="grid h-10 w-10 place-items-center rounded-xl bg-indigo-600 text-white">
+                <span className="grid h-10 w-10 place-items-center rounded-xl bg-teal-700 text-white">
                   <Wallet size={19} />
                 </span>
                 <div>
@@ -1101,7 +1226,7 @@ export default function DashboardWorkspace({
                   </p>
                 </div>
               </div>
-              <ArrowUpRight size={16} className="text-slate-400 transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-indigo-600" />
+              <ArrowUpRight size={16} className="text-slate-400 transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-teal-700" />
             </div>
             <div className="mt-5 flex items-end justify-between gap-3">
               <div>
@@ -1123,9 +1248,9 @@ export default function DashboardWorkspace({
                 <span>{payroll.presentToday}/{payroll.activeEmployees} present today</span>
               )}
             </div>
-            <div className="mt-2 h-2 overflow-hidden rounded-full bg-indigo-100 dark:bg-slate-700">
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-teal-100 dark:bg-slate-700">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-500 transition-all duration-700"
+                className="h-full rounded-full bg-teal-600 transition-all duration-700"
                 style={{ width: `${payrollProgress}%` }}
               />
             </div>

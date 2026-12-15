@@ -78,7 +78,6 @@ export default function InventoryEntryForms({ catalogue, warehouses, suppliers, 
   const [confirmBoxBatch, setConfirmBoxBatch] = useState(false);
   const [looseMeters, setLooseMeters] = useState("");
   const [supplierId, setSupplierId] = useState("");
-  const [warehouseId, setWarehouseId] = useState("");
   const [stockNotes, setStockNotes] = useState("");
 
   const materials = useMemo(
@@ -109,7 +108,7 @@ export default function InventoryEntryForms({ catalogue, warehouses, suppliers, 
   );
 
   const selectedSize = availableSizes.find((item) => item.id === sizeId);
-  const selectedWarehouse = warehouses.find((item) => item.id === warehouseId);
+  const selectedWarehouse = warehouses[0];
   const selectedSupplier = suppliers.find((item) => item.id === supplierId);
   const boxes = quantityMode === "boxes" ? Math.max(0, Number(boxCount) || 0) : 0;
   const needsBoxBatchConfirmation = boxes > 1;
@@ -239,12 +238,14 @@ export default function InventoryEntryForms({ catalogue, warehouses, suppliers, 
               </Field>
             )}
 
-            <Field label="Warehouse">
-              <select className={inputClass} name="warehouseId" required value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)}>
-                <option value="">Select warehouse</option>
-                {warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name} ({warehouse.code})</option>)}
-              </select>
-            </Field>
+            <div className="flex items-center gap-3 rounded-xl border border-indigo-100 bg-indigo-50/70 px-4 py-3 text-sm text-indigo-900 dark:border-indigo-400/20 dark:bg-indigo-400/10 dark:text-indigo-100">
+              <MapPin size={17} className="shrink-0 text-indigo-600 dark:text-indigo-300" />
+              <span>
+                {selectedWarehouse
+                  ? <>Stock will be added to <strong>{selectedWarehouse.name}</strong>.</>
+                  : "An active warehouse is required before stock can be added."}
+              </span>
+            </div>
 
             {entryMode === "receive" && (
               <Field label="Supplier (optional)">
@@ -342,8 +343,8 @@ export default function InventoryEntryForms({ catalogue, warehouses, suppliers, 
                 )}
                 <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2.5 text-xs dark:bg-slate-800/80">
                   <MapPin size={15} className="shrink-0 text-indigo-500" />
-                  <span className="text-slate-500 dark:text-slate-400">Warehouse</span>
-                  <span className="ml-auto truncate font-semibold text-slate-800 dark:text-slate-100">{selectedWarehouse?.name || "Select warehouse"}</span>
+                  <span className="text-slate-500 dark:text-slate-400">Destination</span>
+                  <span className="ml-auto truncate font-semibold text-slate-800 dark:text-slate-100">{selectedWarehouse?.name || "No active warehouse"}</span>
                 </div>
               </div>
 

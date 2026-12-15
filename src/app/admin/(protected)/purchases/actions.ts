@@ -299,7 +299,7 @@ function parsePurchase(formData: FormData) {
   const notes = clean(formData.get("notes")) || null;
 
   const purchaseType = clean(formData.get("purchaseType")).toUpperCase();
-  const vendorId = clean(formData.get("vendorId"));
+  const supplierId = clean(formData.get("supplierId"));
   const partyName = clean(formData.get("partyName"));
   const partyPhone = clean(formData.get("partyPhone"));
   const partyGstin = clean(formData.get("partyGstin"));
@@ -319,12 +319,12 @@ function parsePurchase(formData: FormData) {
     throw new Error("Select a valid purchase source.");
   }
 
-  if (purchaseType === "REGULAR" && !vendorId) {
-    throw new Error("Select a vendor from the purchase catalogue.");
+  if (purchaseType === "REGULAR" && !supplierId) {
+    throw new Error("Select a supplier.");
   }
 
-  if (purchaseType === "LOCAL_RECEIPT" && !partyName) {
-    throw new Error("Enter the local receipt name.");
+  if (purchaseType === "LOCAL_RECEIPT" && !supplierId && !partyName) {
+    throw new Error("Select a supplier or enter the local receipt name.");
   }
 
   if (!Number.isFinite(amountPaid) || amountPaid < 0) {
@@ -394,7 +394,7 @@ function parsePurchase(formData: FormData) {
     referenceNumber,
     notes,
     purchaseType,
-    vendorId,
+    supplierId,
     partyName,
     partyPhone,
     partyGstin,
@@ -537,41 +537,31 @@ export async function createPurchase(formData: FormData) {
         ? "PARTIAL"
         : "UNPAID";
 
-  const vendor =
-    data.purchaseType === "REGULAR"
-        ? await prisma.purchaseVendor.findUnique({
-            where: { id: data.vendorId },
-          })
-        : null;
+  const supplier = data.supplierId
+    ? await prisma.supplier.findFirst({
+        where: { id: data.supplierId, status: "ACTIVE" },
+      })
+    : null;
 
-  if (data.purchaseType === "REGULAR" && !vendor) {
-    throw new Error("The selected vendor no longer exists. Refresh and try again.");
+  if (data.supplierId && !supplier) {
+    throw new Error("The selected supplier no longer exists or is inactive. Refresh and try again.");
   }
 
-  const partyName = vendor?.name ?? data.partyName;
-  const partyPhone = vendor ? vendor.phone : data.partyPhone;
-  const partyGstin = vendor ? vendor.gstNumber : data.partyGstin;
+  const partyName = supplier?.name ?? data.partyName;
+  const partyPhone = supplier?.phone ?? data.partyPhone;
+  const partyGstin = supplier?.gstin ?? data.partyGstin;
 
   try {
     await prisma.$transaction(async (tx) => {
       await registerSubmission(tx, submissionId, "CREATE_PURCHASE");
-
-      const party = await tx.purchaseParty.create({
-        data: {
-        name: partyName,
-        phone: partyPhone || null,
-        gstNumber: partyGstin || null,
-        },
-      });
 
       const purchase = await tx.purchase.create({
         data: {
           purchaseDate: data.purchaseDate,
           referenceNumber: data.referenceNumber,
           purchaseType: data.purchaseType,
-          purchasePartyId: party.id,
-          purchaseVendorId: vendor?.id ?? null,
-          vendorNameSnapshot: vendor?.name ?? null,
+          supplierId: supplier?.id ?? null,
+          supplierNameSnapshot: partyName,
           partyPhone: partyPhone || null,
           partyGstin: partyGstin || null,
           paymentStatus,

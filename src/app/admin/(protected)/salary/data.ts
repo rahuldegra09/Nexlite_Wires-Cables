@@ -93,6 +93,7 @@ function serializeEmployee(employee: {
   payType: string;
   monthlySalary: unknown;
   dailyRate: unknown;
+  standardHoursPerDay: unknown;
   overtimeHourlyRate: unknown;
   weeklyOffDay: string;
   status: string;
@@ -102,6 +103,7 @@ function serializeEmployee(employee: {
     monthlySalary:
       employee.monthlySalary === null ? null : Number(employee.monthlySalary),
     dailyRate: employee.dailyRate === null ? null : Number(employee.dailyRate),
+    standardHoursPerDay: Number(employee.standardHoursPerDay),
     overtimeHourlyRate: Number(employee.overtimeHourlyRate),
   };
 }
@@ -183,6 +185,7 @@ export async function getSalaryRegisterData(month: string) {
         payType: true,
         monthlySalary: true,
         dailyRate: true,
+        standardHoursPerDay: true,
         overtimeHourlyRate: true,
         weeklyOffDay: true,
         status: true,
@@ -304,6 +307,7 @@ export async function getAttendanceData(day: string) {
       payType: true,
       monthlySalary: true,
       dailyRate: true,
+      standardHoursPerDay: true,
       overtimeHourlyRate: true,
       weeklyOffDay: true,
     },
@@ -313,6 +317,8 @@ export async function getAttendanceData(day: string) {
     select: {
       employeeId: true,
       status: true,
+      workedHours: true,
+      standardHoursPerDaySnapshot: true,
       overtimeHours: true,
       notes: true,
     },
@@ -321,6 +327,7 @@ export async function getAttendanceData(day: string) {
     entries.map((entry) => [entry.employeeId, entry]),
   );
   const isWeekdayOff = weekdayKey(date);
+  const isToday = dateKey(date) === dateKey(currentLocalDate());
 
   return {
     date: day,
@@ -329,11 +336,23 @@ export async function getAttendanceData(day: string) {
       return {
         employee: serializeEmployee({
           ...employee,
+          standardHoursPerDay:
+            entry?.standardHoursPerDaySnapshot ?? employee.standardHoursPerDay,
           status: "ACTIVE",
         }),
         status:
           entry?.status ??
-          (employee.weeklyOffDay === isWeekdayOff ? "OFF" : ""),
+          (employee.weeklyOffDay === isWeekdayOff
+            ? "OFF"
+            : isToday
+              ? "PRESENT"
+              : ""),
+        workedHours:
+          entry?.workedHours !== null && entry?.workedHours !== undefined
+            ? Number(entry.workedHours).toString()
+            : !entry && isToday && employee.weeklyOffDay !== isWeekdayOff
+              ? Number(employee.standardHoursPerDay).toString()
+              : "",
         overtimeHours: entry ? Number(entry.overtimeHours) : 0,
         notes: entry?.notes ?? "",
       };

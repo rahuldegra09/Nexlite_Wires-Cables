@@ -97,7 +97,7 @@ type CustomerField =
   | "customerState"
   | "customerPostalCode";
 
-type RecipientType = "NONE" | "CUSTOMER" | "SUPPLIER";
+type RecipientType = "NONE" | "CUSTOMER";
 
 const fieldClass =
   "w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100";
@@ -135,14 +135,12 @@ function QuotationSubmitButton({ disabled }: { disabled: boolean }) {
 export default function QuotationsClient({
   catalogue,
   customers,
-  suppliers,
   quotations,
   companyProfile,
   quotationDate,
 }: {
   catalogue: CatalogueProduct[];
   customers: Customer[];
-  suppliers: Customer[];
   quotations: QuotationRow[];
   companyProfile: CompanyProfile | null;
   quotationDate: string;
@@ -150,7 +148,6 @@ export default function QuotationsClient({
   const [lines, setLines] = useState<QuotationLine[]>([]);
   const [recipientType, setRecipientType] = useState<RecipientType>("NONE");
   const [customerId, setCustomerId] = useState("");
-  const [supplierId, setSupplierId] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerGstin, setCustomerGstin] = useState("");
@@ -160,8 +157,10 @@ export default function QuotationsClient({
   const [customerPostalCode, setCustomerPostalCode] = useState("");
   const [validUntil, setValidUntil] = useState("");
   const [discount, setDiscount] = useState("0");
+  const [gstEnabled, setGstEnabled] = useState(true);
   const [termsAndConditions, setTermsAndConditions] = useState("");
   const [notes, setNotes] = useState("");
+  const savedRecipientId = customerId;
 
   const subtotal =
     Math.round(
@@ -176,20 +175,24 @@ export default function QuotationsClient({
   const cgstRate = companyProfile?.cgstRate ?? 0;
   const sgstRate = companyProfile?.sgstRate ?? 0;
   const igstRate = companyProfile?.igstRate ?? 0;
-  const invalidTaxRates = [cgstRate, sgstRate, igstRate].some(
-    (rate) => !Number.isFinite(rate) || rate < 0 || rate > 100,
-  );
+  const invalidTaxRates =
+    gstEnabled &&
+    [cgstRate, sgstRate, igstRate].some(
+      (rate) => !Number.isFinite(rate) || rate < 0 || rate > 100,
+    );
   const hasConfiguredTaxRates =
-    cgstRate > 0 || sgstRate > 0 || igstRate > 0;
-  const localRatesConfigured = cgstRate > 0 || sgstRate > 0;
-  const buyerTaxState =
-    customerState || (recipientType === "NONE" ? companyProfile?.state : null);
-  const taxKind = getQuotationTaxKind({
-    sellerGstin: companyProfile?.gstin,
-    buyerGstin: customerGstin || null,
-    sellerState: companyProfile?.state,
-    buyerState: buyerTaxState,
-  });
+    gstEnabled && (cgstRate > 0 || sgstRate > 0 || igstRate > 0);
+  const localRatesConfigured =
+    gstEnabled && (cgstRate > 0 || sgstRate > 0);
+  const buyerTaxState = customerState || companyProfile?.state;
+  const taxKind = gstEnabled
+    ? getQuotationTaxKind({
+        sellerGstin: companyProfile?.gstin,
+        buyerGstin: customerGstin || null,
+        sellerState: companyProfile?.state,
+        buyerState: buyerTaxState,
+      })
+    : null;
   const itemAmounts = lines.map((line) => {
     const quantity = Number(line.quantityMeters);
     const rate = Number(line.unitPrice);
@@ -200,9 +203,9 @@ export default function QuotationsClient({
   const taxPreview = calculateInvoiceTax(
     itemAmounts.map((lineTotal) => ({
       lineTotal,
-      cgstRate,
-      sgstRate,
-      igstRate,
+      cgstRate: gstEnabled ? cgstRate : 0,
+      sgstRate: gstEnabled ? sgstRate : 0,
+      igstRate: gstEnabled ? igstRate : 0,
     })),
     Number.isFinite(discountAmount) ? discountAmount : 0,
     taxKind,
@@ -221,14 +224,15 @@ export default function QuotationsClient({
     return Boolean(line.wireSizeId) && !/^\d{4,8}$/.test(product?.hsnCode ?? "");
   });
   const taxConfigurationInvalid =
-    invalidTaxRates ||
+    gstEnabled &&
+    (invalidTaxRates ||
     (hasConfiguredTaxRates &&
       (!companyProfile?.gstin ||
         !companyProfile.state ||
         !(buyerTaxState || customerGstin) ||
         !taxKind ||
         taxRateMissingForMode ||
-        itemMissingHsn));
+        itemMissingHsn)));
   const total = taxPreview.totalAmount;
   const address = [customerAddress, customerCity, customerState, customerPostalCode]
     .filter(Boolean)
@@ -244,6 +248,7 @@ export default function QuotationsClient({
   const canSubmit =
     catalogue.length > 0 &&
     lines.length > 0 &&
+    !(recipientType === "CUSTOMER" && !savedRecipientId && !customerName.trim()) &&
     lines.every(
       (line) =>
         Boolean(line.wireSizeId) &&
@@ -291,7 +296,6 @@ export default function QuotationsClient({
 
   function updateCustomerField(field: CustomerField, value: string) {
     if (customerId) setCustomerId("");
-    if (supplierId) setSupplierId("");
     const setters: Record<CustomerField, (nextValue: string) => void> = {
       customerName: setCustomerName,
       customerPhone: setCustomerPhone,
@@ -312,19 +316,11 @@ export default function QuotationsClient({
     }),
     { cgst: 0, sgst: 0, igst: 0 },
   );
-  const savedRecipients =
-    recipientType === "CUSTOMER"
-      ? customers
-      : recipientType === "SUPPLIER"
-        ? suppliers
-        : [];
-  const savedRecipientId =
-    recipientType === "SUPPLIER" ? supplierId : customerId;
+  const savedRecipients = recipientType === "CUSTOMER" ? customers : [];
 
   function changeRecipientType(nextType: RecipientType) {
     setRecipientType(nextType);
     setCustomerId("");
-    setSupplierId("");
     setCustomerName("");
     setCustomerPhone("");
     setCustomerGstin("");
@@ -340,7 +336,7 @@ export default function QuotationsClient({
         title="Create Quotation"
         description="Build a customer-ready estimate from your live catalogue."
         backHref="/admin/sales"
-        statusLabel="GST-aware preview"
+        statusLabel={gstEnabled ? "GST included" : "GST not applied"}
       />
 
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,0.85fr)]">
@@ -353,7 +349,9 @@ export default function QuotationsClient({
               <div>
                 <h2 className="font-bold text-slate-900">Quotation recipient</h2>
                 <p className="text-xs text-slate-500">
-                  Recipient details are optional; add a saved or new contact if needed.
+                  {recipientType === "CUSTOMER"
+                    ? "Select a saved customer or enter only a name. Phone, GSTIN, and address are optional."
+                    : "Recipient details are optional; add a saved or new contact if needed."}
                 </p>
               </div>
             </div>
@@ -368,21 +366,16 @@ export default function QuotationsClient({
                   }}
                   className={fieldClass}
                 >
-                  <option value="NONE">No customer or supplier details</option>
+                  <option value="NONE">No customer details</option>
                   <option value="CUSTOMER">Customer</option>
-                  <option value="SUPPLIER">Supplier</option>
                 </select>
               </label>
               {recipientType !== "NONE" && (
                 <>
                   <label className="space-y-1.5 text-xs font-semibold text-slate-600 sm:col-span-2">
-                    Saved {recipientType.toLowerCase()} (optional)
+                    Saved customer (optional)
                     <select
-                      name={
-                        recipientType === "SUPPLIER"
-                          ? "supplierId"
-                          : "customerId"
-                      }
+                      name="customerId"
                       value={savedRecipientId}
                       onChange={(event) => {
                         const selectedId = event.target.value;
@@ -391,9 +384,6 @@ export default function QuotationsClient({
                         );
                         setCustomerId(
                           recipientType === "CUSTOMER" ? selectedId : "",
-                        );
-                        setSupplierId(
-                          recipientType === "SUPPLIER" ? selectedId : "",
                         );
                         setCustomerName(selected?.name ?? "");
                         setCustomerPhone(selected?.phone ?? "");
@@ -415,18 +405,18 @@ export default function QuotationsClient({
                     </select>
                   </label>
                   <label className="space-y-1.5 text-xs font-semibold text-slate-600">
-                    {recipientType === "SUPPLIER"
-                      ? "Supplier / business name"
-                      : "Customer / business name"}
+                    Customer / business name
+                    {recipientType === "CUSTOMER" && !savedRecipientId ? " *" : ""}
                     <input
                       name="customerName"
                       value={customerName}
                       onChange={(event) =>
                         updateCustomerField("customerName", event.target.value)
                       }
+                      required={recipientType === "CUSTOMER" && !savedRecipientId}
                       maxLength={200}
                       className={fieldClass}
-                      placeholder="Optional"
+                      placeholder="Enter customer name"
                     />
                   </label>
                   <label className="space-y-1.5 text-xs font-semibold text-slate-600">
@@ -522,6 +512,29 @@ export default function QuotationsClient({
                 </>
               )}
             </div>
+          </section>
+
+          <section className="rounded-2xl border border-violet-200 bg-gradient-to-r from-violet-50 via-indigo-50 to-sky-50 p-4 shadow-sm motion-safe:animate-[dashboard-enter_440ms_ease-out_both] sm:p-5">
+            <label className="flex cursor-pointer items-start gap-3">
+              <input
+                name="gstEnabled"
+                type="checkbox"
+                checked={gstEnabled}
+                onChange={(event) => setGstEnabled(event.target.checked)}
+                className="mt-1 size-4 accent-indigo-600"
+              />
+              <span>
+                <span className="block font-semibold text-slate-900">
+                  Apply configured GST
+                  <span className="ml-2 inline-flex rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-indigo-700">
+                    {gstEnabled ? "GST on" : "GST off"}
+                  </span>
+                </span>
+                <span className="mt-1 block text-xs leading-5 text-slate-600">
+                  GST uses Company Profile rates. Customer GSTIN and state are optional; the company state is used when recipient state is omitted.
+                </span>
+              </span>
+            </label>
           </section>
 
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm motion-safe:animate-[dashboard-enter_460ms_ease-out_both]">
@@ -756,7 +769,9 @@ export default function QuotationsClient({
                             ? `IGST ${igstRate.toFixed(2)}%`
                             : taxKind === "INTRA"
                               ? `CGST ${cgstRate.toFixed(2)}% + SGST ${sgstRate.toFixed(2)}%`
-                              : "GST not calculated"}
+                              : gstEnabled
+                                ? "GST not calculated"
+                                : "GST not applied"}
                         </p>
                       )}
                     </article>
@@ -832,15 +847,17 @@ export default function QuotationsClient({
 
             <p className="rounded-xl border border-violet-100 bg-violet-50 px-3 py-2.5 text-xs leading-5 text-violet-800">
               GST rates are taken from Company Profile. Intrastate sales use
-              CGST and SGST; interstate sales use IGST.
+              CGST and SGST; interstate sales use IGST. GSTIN is optional, and
+              GST can be switched off above.
             </p>
             {taxConfigurationInvalid && (
               <p
                 role="alert"
                 className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs leading-5 text-amber-800"
               >
-                Complete the company GST details, matching tax rates, recipient
-                place of supply, and valid HSN/SAC codes as required by Add Sale.
+                Complete company GST details, matching tax rates, and valid
+                HSN/SAC codes. When recipient state is omitted, the company
+                state is used for place of supply.
               </p>
             )}
             <input
@@ -1042,6 +1059,12 @@ export default function QuotationsClient({
                       </div>
                     </>
                   ) : null
+                )}
+                {!gstEnabled && (
+                  <div className="flex justify-between text-slate-500">
+                    <span>GST</span>
+                    <span>Not applied</span>
+                  </div>
                 )}
                 <div className="flex justify-between border-t border-slate-100 pt-3 text-base font-bold text-slate-900">
                   <span>Total</span>

@@ -78,8 +78,7 @@ async function QuotationDetailContent({
   ]
     .filter(Boolean)
     .join(", ");
-  const recipientLabel =
-    quotation.recipientType === "SUPPLIER" ? "Supplier" : "Customer";
+  const recipientLabel = "Customer";
 
   return (
     <div className="space-y-5">

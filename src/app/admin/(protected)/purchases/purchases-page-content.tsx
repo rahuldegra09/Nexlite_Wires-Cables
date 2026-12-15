@@ -23,14 +23,13 @@ async function PurchaseContent({ mode }: { mode: "overview" | "add-purchase" }) 
     purchaseCount,
     totals,
     catalogue,
-    parties,
     wireMaterials,
-    vendors,
+    suppliers,
   ] = await Promise.all([
     prisma.purchase.findMany({
       orderBy: { purchaseDate: "desc" },
       include: {
-        purchaseParty: true,
+        supplier: true,
         items: {
           orderBy: { createdAt: "asc" },
         },
@@ -63,10 +62,6 @@ async function PurchaseContent({ mode }: { mode: "overview" | "add-purchase" }) 
       },
     }),
 
-    prisma.purchaseParty.findMany({
-      orderBy: { name: "asc" },
-    }),
-
     prisma.wireMaterial.findMany({
       where: { name: { contains: "alumin", mode: "insensitive" } },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
@@ -88,9 +83,10 @@ async function PurchaseContent({ mode }: { mode: "overview" | "add-purchase" }) 
       },
     }),
 
-    prisma.purchaseVendor.findMany({
+    prisma.supplier.findMany({
+      where: { status: "ACTIVE" },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, phone: true, gstNumber: true },
+      select: { id: true, name: true, phone: true, gstin: true },
     }),
   ]);
 
@@ -103,7 +99,7 @@ async function PurchaseContent({ mode }: { mode: "overview" | "add-purchase" }) 
     referenceNumber: purchase.referenceNumber,
     purchaseType: purchase.purchaseType,
     partyName:
-      purchase.vendorNameSnapshot ?? purchase.purchaseParty?.name ?? "Unknown",
+      purchase.supplierNameSnapshot ?? purchase.supplier?.name ?? "Unknown",
     partyPhone: purchase.partyPhone,
     partyGstin: purchase.partyGstin,
     paymentStatus: purchase.paymentStatus,
@@ -161,11 +157,11 @@ async function PurchaseContent({ mode }: { mode: "overview" | "add-purchase" }) 
         category.configurations.some((configuration) => configuration.sizes.length > 0),
       ),
     );
-  const purchaseVendors = vendors.map((vendor) => ({
-    id: vendor.id,
-    name: vendor.name,
-    phone: vendor.phone,
-    gstNumber: vendor.gstNumber,
+  const purchaseSuppliers = suppliers.map((supplier) => ({
+    id: supplier.id,
+    name: supplier.name,
+    phone: supplier.phone,
+    gstin: supplier.gstin,
   }));
 
   return (
@@ -173,13 +169,7 @@ async function PurchaseContent({ mode }: { mode: "overview" | "add-purchase" }) 
       purchases={purchaseRecords}
       products={products}
       wireMaterials={cableMaterials}
-      vendors={purchaseVendors}
-      parties={parties.map((party) => ({
-        id: party.id,
-        name: party.name,
-        phone: party.phone,
-        gstNumber: party.gstNumber,
-      }))}
+      suppliers={purchaseSuppliers}
       mode={mode}
       summary={{
         count: purchaseCount,

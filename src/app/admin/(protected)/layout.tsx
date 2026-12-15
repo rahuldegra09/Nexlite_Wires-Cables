@@ -18,6 +18,7 @@ async function AuthenticatedAdminLayout({
   return (
     <AdminShell
       userName={user.name || "Administrator"}
+      userEmail={user.email}
       userRole={user.role}
       permissions={permissions}
     >

@@ -23,8 +23,6 @@ async function AboutContent() {
     where: { id: "default" },
     select: {
       companyName: true,
-      legalName: true,
-      gstin: true,
       phone: true,
       email: true,
       address: true,
@@ -48,12 +46,6 @@ async function AboutContent() {
   const email = profile?.email?.trim();
   const companyDetails: CompanyDetail[] = [
     { label: "Company name", value: companyName },
-    ...(profile?.legalName?.trim()
-      ? [{ label: "Legal name", value: profile.legalName.trim() }]
-      : []),
-    ...(profile?.gstin?.trim()
-      ? [{ label: "GSTIN", value: profile.gstin.trim() }]
-      : []),
     ...(address ? [{ label: "Business address", value: address }] : []),
     ...(email
       ? [{ label: "Email", value: email, href: `mailto:${email}` }]

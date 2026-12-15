@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Image from "next/image";
 import {
   createSupplier,
   updateSupplier,
@@ -9,6 +10,7 @@ import {
 } from "./actions";
 import {
   Building2,
+  CircleUserRound,
   X,
   MapPin,
   Package,
@@ -18,9 +20,12 @@ import {
   Mail,
   ImageIcon,
   Hash,
+  Search,
+  Sparkles,
 } from "lucide-react";
 import IndiaLocationFields from "@/components/forms/india-location-fields";
 import { DashboardActionForm } from "@/components/admin/dashboard-action-feedback";
+import AnimatedNumber from "@/components/admin/animated-number";
 type Material = {
   id: string;
   name: string;
@@ -61,10 +66,13 @@ function SupplierAvatar({
   return (
     <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-indigo-100 text-sm font-semibold text-indigo-700">
       {imageUrl ? (
-        <img
+        <Image
           src={imageUrl}
           alt={`${name} supplier`}
-          className="h-full w-full object-cover"
+          width={44}
+          height={44}
+          unoptimized
+          className="size-full object-cover"
         />
       ) : (
         initials || "S"
@@ -200,50 +208,52 @@ export default function SupplierManagement({
 
   return (
     <div className="space-y-6">
-      {/* Page heading */}
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <p className="text-sm text-gray-500">Business Directory</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-gray-900">
-            Suppliers
-          </h1>
-          <p className="mt-1 text-sm text-gray-500">
-            Manage supplier profiles, contact information and materials.
-          </p>
+      <header className="relative isolate overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-indigo-950 to-violet-800 p-6 text-white shadow-xl shadow-indigo-950/10 sm:p-8 motion-safe:animate-[dashboard-enter_420ms_ease-out_both]">
+        <div className="pointer-events-none absolute -right-10 -top-20 -z-10 size-64 rounded-full bg-violet-300/20 blur-2xl" />
+        <div className="pointer-events-none absolute bottom-[-5rem] right-1/3 -z-10 size-48 rounded-full bg-indigo-300/20 blur-2xl" />
+        <div className="flex flex-wrap items-end justify-between gap-5">
+          <div className="max-w-2xl">
+            <p className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-violet-200">
+              <Sparkles size={14} /> Purchases workspace
+            </p>
+            <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Supplier network</h1>
+            <p className="mt-2 max-w-xl text-sm leading-6 text-indigo-100">
+              Manage your purchasing partners, supplied materials, and business details in one place.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowAddForm(true)}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-indigo-800 shadow-lg transition-all duration-200 hover:-translate-y-0.5 hover:bg-indigo-50"
+          >
+            <span className="text-lg leading-none">+</span>
+            Add supplier
+          </button>
         </div>
-
-        <button
-          type="button"
-          onClick={() => setShowAddForm(true)}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-medium text-white shadow-lg shadow-indigo-600/20 transition-all duration-200 hover:-translate-y-0.5 hover:bg-indigo-700 hover:shadow-indigo-600/30 active:translate-y-0"
-        >
-          <span className="text-lg leading-none">+</span>
-          Add Supplier
-        </button>
-      </div>
+      </header>
 
       {/* Summary cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-2xl border border-indigo-500 bg-gradient-to-br from-indigo-600 to-indigo-800 p-5 text-white shadow-sm">
           <p className="text-sm text-white">Total Suppliers</p>
-          <p className="mt-2 text-3xl font-semibold text-white">
-            {suppliers.length}
+          <p className="mt-2 text-3xl font-semibold text-white tabular-nums">
+            <AnimatedNumber value={suppliers.length} />
           </p>
           <p className="mt-1 text-xs text-white">All registered suppliers</p>
         </div>
 
         <div className="rounded-2xl border border-emerald-500 bg-gradient-to-br from-emerald-600 to-emerald-800 p-5 text-white shadow-sm">
           <p className="text-sm text-white">Active Suppliers</p>
-          <p className="mt-2 text-3xl font-semibold text-white">
-            {activeCount}
+          <p className="mt-2 text-3xl font-semibold text-white tabular-nums">
+            <AnimatedNumber value={activeCount} />
           </p>
           <p className="mt-1 text-xs text-white">Available for purchasing</p>
         </div>
 
         <div className="rounded-2xl border border-rose-500 bg-gradient-to-br from-rose-600 to-rose-800 p-5 text-white shadow-sm">
           <p className="text-sm text-white">Inactive Suppliers</p>
-          <p className="mt-2 text-3xl font-semibold text-white">
-            {inactiveCount}
+          <p className="mt-2 text-3xl font-semibold text-white tabular-nums">
+            <AnimatedNumber value={inactiveCount} />
           </p>
           <p className="mt-1 text-xs text-white">Currently unavailable</p>
         </div>
@@ -546,341 +556,158 @@ export default function SupplierManagement({
 
 
 
-      {/* Search and filter */}
-      <section className="flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:flex-row">
-        <div className="relative flex-1">
-          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">
-            ⌕
-          </span>
-
-          <input
-            type="search"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search suppliers, mobile, contact or city..."
-            className="w-full rounded-xl border border-gray-200 py-3 pl-10 pr-4 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-          />
-        </div>
-
-        <select
-          value={statusFilter}
-          onChange={(event) => setStatusFilter(event.target.value)}
-          className="rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm outline-none focus:border-indigo-500"
-        >
-          <option value="ALL">All Suppliers</option>
-          <option value="ACTIVE">Active</option>
-          <option value="INACTIVE">Inactive</option>
-        </select>
-      </section>
-
-      {/* Supplier table */}
-      <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-4">
+      <section className="space-y-4 rounded-3xl border border-slate-200/80 bg-slate-50/70 p-4 shadow-sm sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="font-semibold text-gray-900">All Suppliers</h2>
-            <p className="mt-1 text-xs text-gray-500">
-              Showing {filteredSuppliers.length} of {suppliers.length} suppliers
+            <h2 className="text-lg font-bold text-slate-900">Your suppliers</h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Showing {filteredSuppliers.length} of {suppliers.length} profiles
             </p>
           </div>
-
-          <span className="rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-600">
-            Supplier Directory
-          </span>
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+            <label className="relative min-w-0 flex-1 sm:w-72">
+              <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search suppliers…"
+                aria-label="Search suppliers"
+                className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-9 pr-4 text-sm outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
+              />
+            </label>
+            <select
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value)}
+              aria-label="Filter suppliers by status"
+              className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 sm:w-36"
+            >
+              <option value="ALL">All statuses</option>
+              <option value="ACTIVE">Active</option>
+              <option value="INACTIVE">Inactive</option>
+            </select>
+          </div>
         </div>
 
-        <div className="max-h-[650px] overflow-auto">
-          <table className="w-full min-w-[1050px] text-left text-sm">
-            <thead className="sticky top-0 z-10 bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
-              <tr>
-                <th className="px-5 py-4 font-medium">Supplier</th>
-                <th className="px-5 py-4 font-medium">Contact</th>
-                <th className="px-5 py-4 font-medium">Address</th>
-                <th className="px-5 py-4 font-medium">Materials</th>
-                <th className="px-5 py-4 font-medium">Status</th>
-                <th className="px-5 py-4 text-right font-medium">Actions</th>
-              </tr>
-            </thead>
+        {filteredSuppliers.length ? (
+          <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+            {filteredSuppliers.map((supplier, index) => (
+              <article
+                key={supplier.id}
+                className="group rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition duration-300 hover:-translate-y-1 hover:border-indigo-200 hover:shadow-lg motion-safe:animate-[dashboard-enter_380ms_ease-out_both]"
+                style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }}
+              >
+                <div className="flex items-start gap-3">
+                  <SupplierAvatar name={supplier.name} imageUrl={supplier.imageUrl} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="truncate font-bold text-slate-900">{supplier.name}</h3>
+                      <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${supplier.status === "ACTIVE" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+                        <span className={`size-1.5 rounded-full ${supplier.status === "ACTIVE" ? "bg-emerald-500" : "bg-slate-400"}`} />
+                        {supplier.status}
+                      </span>
+                    </div>
+                    <p className="mt-1 truncate text-xs text-slate-500">{supplier.contactPerson || "Supplier account"}</p>
+                  </div>
+                </div>
 
-            <tbody className="divide-y divide-gray-100">
-              {filteredSuppliers.map((supplier) => (
-                <tr
-                  key={supplier.id}
-                  className="align-top transition hover:bg-gray-50/70"
-                >
-                  <td className="px-5 py-4">
-                    <div className="flex items-center gap-3">
-                      <SupplierAvatar
-                        name={supplier.name}
-                        imageUrl={supplier.imageUrl}
-                      />
+                <div className="mt-4 space-y-2 border-t border-slate-100 pt-3 text-xs">
+                  {supplier.phone && <p className="flex items-center gap-2 text-slate-600"><Phone size={14} className="shrink-0 text-indigo-500" />{supplier.phone}</p>}
+                  {supplier.email && <p className="flex items-center gap-2 break-all text-slate-600"><Mail size={14} className="shrink-0 text-indigo-500" />{supplier.email}</p>}
+                  {(supplier.city || supplier.state) && <p className="flex items-center gap-2 text-slate-600"><MapPin size={14} className="shrink-0 text-indigo-500" />{[supplier.city, supplier.state, supplier.postalCode].filter(Boolean).join(", ")}</p>}
+                  {supplier.gstin && <p className="rounded-lg bg-violet-50 px-2.5 py-2 font-semibold tracking-wide text-violet-700">GSTIN · {supplier.gstin}</p>}
+                  {!supplier.phone && !supplier.email && !supplier.city && !supplier.state && !supplier.gstin && <p className="text-slate-400">No contact or billing details added yet.</p>}
+                </div>
 
-                      <div>
-                        <p className="font-semibold text-gray-900">
-                          {supplier.name}
-                        </p>
-                        <p className="mt-1 text-xs text-gray-500">
-                          {supplier.gstin || supplier.email || "No GSTIN or email"}
-                        </p>
+                <div className="mt-4 min-h-8 border-t border-slate-100 pt-3">
+                  <div className="flex flex-wrap gap-1.5">
+                    {supplier.suppliedMaterials.map(({ material }) => (
+                      <span key={material.id} className="rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700">
+                        {material.name}
+                      </span>
+                    ))}
+                    {supplier.suppliedMaterials.length === 0 && <span className="text-xs text-slate-400">No materials assigned</span>}
+                  </div>
+                </div>
+
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <DashboardActionForm action={toggleSupplierStatus}>
+                    <input type="hidden" name="id" value={supplier.id} />
+                    <input type="hidden" name="status" value={supplier.status === "ACTIVE" ? "INACTIVE" : "ACTIVE"} />
+                    <button type="submit" className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50">
+                      {supplier.status === "ACTIVE" ? "Deactivate" : "Activate"}
+                    </button>
+                  </DashboardActionForm>
+                  <details className="relative">
+                    <summary className="cursor-pointer list-none rounded-lg bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100">Edit</summary>
+                    <div
+                      className="fixed inset-0 z-[110] overflow-y-auto bg-slate-950/60 p-4 backdrop-blur-sm"
+                      onMouseDown={(event) => {
+                        if (event.target === event.currentTarget) {
+                          event.currentTarget.closest("details")?.removeAttribute("open");
+                        }
+                      }}
+                    >
+                      <div className="mx-auto my-8 max-w-3xl rounded-2xl bg-white p-5 shadow-2xl sm:p-7 motion-safe:animate-[dashboard-enter_220ms_ease-out_both]">
+                        <div className="mb-6 flex items-center justify-between gap-3">
+                          <div>
+                            <h3 className="text-lg font-bold text-slate-900">Edit supplier</h3>
+                            <p className="mt-1 text-sm text-slate-500">Update {supplier.name}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(event) => event.currentTarget.closest("details")?.removeAttribute("open")}
+                            className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-600 hover:bg-slate-50"
+                          >
+                            Close
+                          </button>
+                        </div>
+                        <DashboardActionForm action={updateSupplier} className="space-y-5">
+                          <input type="hidden" name="id" value={supplier.id} />
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <Field label="Supplier name *" name="name" defaultValue={supplier.name} required />
+                            <Field label="Contact person" name="contactPerson" defaultValue={supplier.contactPerson} />
+                            <Field label="Mobile number" name="phone" defaultValue={supplier.phone} type="tel" />
+                            <Field label="Email address" name="email" defaultValue={supplier.email} type="email" />
+                            <Field label="Image URL" name="imageUrl" defaultValue={supplier.imageUrl} type="url" />
+                            <Field label="GSTIN" name="gstin" defaultValue={supplier.gstin} />
+                            <div className="sm:col-span-2"><Field label="Address" name="address" defaultValue={supplier.address} /></div>
+                            <IndiaLocationFields defaultCity={supplier.city} defaultState={supplier.state} />
+                            <Field label="Postal code" name="postalCode" defaultValue={supplier.postalCode} />
+                          </div>
+                          <MaterialCheckboxes materials={materials} selectedIds={supplier.suppliedMaterials.map(({ material }) => material.id)} />
+                          <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
+                            <button type="button" onClick={(event) => event.currentTarget.closest("details")?.removeAttribute("open")} className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
+                            <button type="submit" className="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700">Save changes</button>
+                          </div>
+                        </DashboardActionForm>
                       </div>
                     </div>
-                  </td>
-
-                  <td className="px-5 py-4">
-                    <p className="font-medium text-gray-800">
-                      {supplier.contactPerson || "—"}
-                    </p>
-                    <p className="mt-1 text-xs text-gray-500">
-                      {supplier.phone || "No mobile number"}
-                      {supplier.gstin ? ` · GSTIN ${supplier.gstin}` : ""}
-                    </p>
-                  </td>
-
-                  <td className="max-w-[220px] px-5 py-4 text-gray-600">
-                    <p>{supplier.address || "—"}</p>
-                    <p className="mt-1 text-xs text-gray-500">
-                      {[supplier.city, supplier.state, supplier.postalCode]
-                        .filter(Boolean)
-                        .join(", ")}
-                    </p>
-                  </td>
-
-                  <td className="px-5 py-4">
-                    <div className="flex max-w-[180px] flex-wrap gap-1.5">
-                      {supplier.suppliedMaterials.map(({ material }) => (
-                        <span
-                          key={material.id}
-                          className="rounded-md bg-indigo-50 px-2 py-1 text-xs font-medium text-indigo-700"
-                        >
-                          {material.name}
-                        </span>
-                      ))}
-
-                      {supplier.suppliedMaterials.length === 0 && (
-                        <span className="text-xs text-gray-400">
-                          Not assigned
-                        </span>
-                      )}
-                    </div>
-                  </td>
-
-                  <td className="px-5 py-4">
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${
-                        supplier.status === "ACTIVE"
-                          ? "bg-emerald-50 text-emerald-700"
-                          : "bg-gray-100 text-gray-600"
-                      }`}
-                    >
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full ${
-                          supplier.status === "ACTIVE"
-                            ? "bg-emerald-500"
-                            : "bg-gray-400"
-                        }`}
-                      />
-                      {supplier.status}
-                    </span>
-                  </td>
-
-                  <td className="px-5 py-4">
-                    <div className="flex justify-end gap-2">
-                      <DashboardActionForm action={toggleSupplierStatus}>
-                        <input type="hidden" name="id" value={supplier.id} />
-                        <input
-                          type="hidden"
-                          name="status"
-                          value={
-                            supplier.status === "ACTIVE" ? "INACTIVE" : "ACTIVE"
-                          }
-                        />
-
-                        <button
-                          type="submit"
-                          className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-100"
-                        >
-                          {supplier.status === "ACTIVE"
-                            ? "Deactivate"
-                            : "Activate"}
-                        </button>
-                      </DashboardActionForm>
-
-                      <details className="relative">
-                        <summary className="cursor-pointer list-none rounded-lg bg-indigo-50 px-3 py-2 text-xs font-medium text-indigo-700 hover:bg-indigo-100">
-                          Edit
-                        </summary>
-
-                        <div className="fixed inset-0 z-40 overflow-y-auto bg-black/30 p-4 backdrop-blur-[2px]">
-                          <div className="mx-auto my-8 max-w-3xl rounded-2xl bg-white p-5 shadow-2xl sm:p-7">
-                            <div className="mb-6 flex items-center justify-between">
-                              <div>
-                                <h3 className="text-lg font-semibold text-gray-900">
-                                  Edit Supplier
-                                </h3>
-                                <p className="mt-1 text-sm text-gray-500">
-                                  Update {supplier.name}
-                                </p>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={(event) => {
-                                  const details =
-                                    event.currentTarget.closest("details");
-                                  details?.removeAttribute("open");
-                                }}
-                                className="rounded-lg px-3 py-2 text-sm text-gray-500 hover:bg-gray-100"
-                              >
-                                Close
-                              </button>
-                            </div>
-
-                            <DashboardActionForm action={updateSupplier} className="space-y-5">
-                              <input
-                                type="hidden"
-                                name="id"
-                                value={supplier.id}
-                              />
-
-                              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                                <Field
-                                  label="Supplier Name *"
-                                  name="name"
-                                  defaultValue={supplier.name}
-                                  required
-                                />
-
-                                <Field
-                                  label="Contact Person"
-                                  name="contactPerson"
-                                  defaultValue={supplier.contactPerson}
-                                />
-
-                                <Field
-                                  label="Mobile Number"
-                                  name="phone"
-                                  defaultValue={supplier.phone}
-                                  type="tel"
-                                />
-
-                                <Field
-                                  label="Email Address"
-                                  name="email"
-                                  defaultValue={supplier.email}
-                                  type="email"
-                                />
-
-                                <Field
-                                  label="Image URL"
-                                  name="imageUrl"
-                                  defaultValue={supplier.imageUrl}
-                                  type="url"
-                                />
-
-                                <Field
-                                  label="GSTIN"
-                                  name="gstin"
-                                  defaultValue={supplier.gstin}
-                                />
-
-                                <div className="md:col-span-2">
-                                  <Field
-                                    label="Address"
-                                    name="address"
-                                    defaultValue={supplier.address}
-                                  />
-                                </div>
-
-                                <IndiaLocationFields
-                                  defaultCity={supplier.city}
-                                  defaultState={supplier.state}
-                                />
-
-                                <Field
-                                  label="Postal Code"
-                                  name="postalCode"
-                                  defaultValue={supplier.postalCode}
-                                />
-                              </div>
-
-                              <MaterialCheckboxes
-                                materials={materials}
-                                selectedIds={supplier.suppliedMaterials.map(
-                                  ({ material }) => material.id,
-                                )}
-                              />
-
-                              <div className="flex justify-end gap-3 border-t border-gray-100 pt-4">
-                                <button
-                                  type="button"
-                                  onClick={(event) => {
-                                    const details =
-                                      event.currentTarget.closest("details");
-                                    details?.removeAttribute("open");
-                                  }}
-                                  className="rounded-xl border border-gray-200 px-5 py-3 text-sm font-medium text-gray-700 hover:bg-gray-50"
-                                >
-                                  Cancel
-                                </button>
-
-                                <button
-                                  type="submit"
-                                  className="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-medium text-white hover:bg-indigo-700"
-                                >
-                                  Save Changes
-                                </button>
-                              </div>
-                            </DashboardActionForm>
-                          </div>
-                        </div>
-                      </details>
-
-                      <DashboardActionForm
-                        action={deleteSupplier}
-                        onSubmit={(event) => {
-                          if (
-                            !window.confirm(
-                              `Delete ${supplier.name}? This cannot be undone.`,
-                            )
-                          ) {
-                            event.preventDefault();
-                          }
-                        }}
-                      >
-                        <input type="hidden" name="id" value={supplier.id} />
-
-                        <button
-                          type="submit"
-                          className="rounded-lg border border-red-100 px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50"
-                        >
-                          Delete
-                        </button>
-                      </DashboardActionForm>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-
-              {filteredSuppliers.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="px-5 py-16 text-center">
-                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-gray-100 text-xl text-gray-400">
-                      ♙
-                    </div>
-                    <p className="mt-3 font-medium text-gray-800">
-                      No suppliers found
-                    </p>
-                    <p className="mt-1 text-sm text-gray-500">
-                      Try changing your search or status filter.
-                    </p>
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="border-t border-gray-100 px-5 py-3 text-xs text-gray-500">
-          Scroll inside the table to view all suppliers.
-        </div>
+                  </details>
+                  <DashboardActionForm
+                    action={deleteSupplier}
+                    onSubmit={(event) => {
+                      if (!window.confirm(`Delete ${supplier.name}? This cannot be undone.`)) event.preventDefault();
+                    }}
+                  >
+                    <input type="hidden" name="id" value={supplier.id} />
+                    <button type="submit" className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-50">Delete</button>
+                  </DashboardActionForm>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-14 text-center">
+            <CircleUserRound className="mx-auto size-9 text-indigo-300" />
+            <p className="mt-3 font-semibold text-slate-800">
+              {suppliers.length ? "No matching suppliers" : "Your supplier network is ready"}
+            </p>
+            <p className="mx-auto mt-1 max-w-sm text-sm text-slate-500">
+              {suppliers.length ? "Try another search or status filter." : "Add a supplier profile to keep purchasing details organized."}
+            </p>
+          </div>
+        )}
       </section>
     </div>
   );

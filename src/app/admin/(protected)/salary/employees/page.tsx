@@ -20,28 +20,38 @@ async function EmployeesContent() {
       payType: true,
       monthlySalary: true,
       dailyRate: true,
+      standardHoursPerDay: true,
       overtimeHourlyRate: true,
       weeklyOffDay: true,
       status: true,
       notes: true,
       createdAt: true,
+      _count: {
+        select: {
+          salaryRecords: true,
+          attendanceRecords: true,
+        },
+      },
     },
   });
 
   return (
     <EmployeesWorkspace
-      initialEmployees={employees.map((employee) => ({
-        ...employee,
-        joiningDate: employee.joiningDate?.toISOString().slice(0, 10) ?? null,
-        createdAt: employee.createdAt.toISOString(),
-        monthlySalary:
-          employee.monthlySalary === null
-            ? null
-            : Number(employee.monthlySalary),
-        dailyRate:
-          employee.dailyRate === null ? null : Number(employee.dailyRate),
-        overtimeHourlyRate: Number(employee.overtimeHourlyRate),
-      }))}
+      initialEmployees={employees.map(({ _count, ...employee }) => ({
+          ...employee,
+          joiningDate: employee.joiningDate?.toISOString().slice(0, 10) ?? null,
+          createdAt: employee.createdAt.toISOString(),
+          monthlySalary:
+            employee.monthlySalary === null
+              ? null
+              : Number(employee.monthlySalary),
+          dailyRate:
+            employee.dailyRate === null ? null : Number(employee.dailyRate),
+          standardHoursPerDay: Number(employee.standardHoursPerDay),
+          overtimeHourlyRate: Number(employee.overtimeHourlyRate),
+          canDelete:
+            _count.salaryRecords === 0 && _count.attendanceRecords === 0,
+        }))}
     />
   );
 }

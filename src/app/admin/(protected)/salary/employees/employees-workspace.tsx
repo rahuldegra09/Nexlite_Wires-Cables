@@ -6,11 +6,12 @@ import Image from "next/image";
 import {
   CheckCircle2,
   Mail,
-  MapPin,
   Pencil,
   Phone,
+  Power,
   Plus,
   Search,
+  Trash2,
   UserRound,
   Users,
   UserX,
@@ -19,7 +20,12 @@ import {
   Loader2,
 } from "lucide-react";
 
-import { createEmployee, updateEmployee } from "../actions";
+import {
+  createEmployee,
+  deleteEmployee,
+  setEmployeeStatus,
+  updateEmployee,
+} from "../actions";
 import AnimatedNumber from "@/components/admin/animated-number";
 import { notifyAdminError } from "@/components/admin/dashboard-action-feedback";
 
@@ -36,11 +42,13 @@ type Employee = {
   payType: string;
   monthlySalary: number | null;
   dailyRate: number | null;
+  standardHoursPerDay: number;
   overtimeHourlyRate: number;
   weeklyOffDay: string;
   status: string;
   notes: string | null;
   createdAt: string;
+  canDelete: boolean;
 };
 
 type Props = {
@@ -107,7 +115,10 @@ export default function EmployeesWorkspace({ initialEmployees }: Props) {
         const result = editing
           ? await updateEmployee(editing.id, formData)
           : await createEmployee(formData);
-        const saved = result.employee as Employee;
+        const saved = {
+          ...result.employee,
+          canDelete: editing?.canDelete ?? true,
+        };
         setEmployees((current) => {
           const exists = current.some((employee) => employee.id === saved.id);
           return exists
@@ -129,6 +140,77 @@ export default function EmployeesWorkspace({ initialEmployees }: Props) {
     });
   }
 
+  function changeEmployeeStatus(employee: Employee) {
+    const status = employee.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
+    const action = status === "INACTIVE" ? "Deactivate" : "Reactivate";
+    if (
+      !window.confirm(
+        status === "INACTIVE"
+          ? `Deactivate ${employee.fullName}? Their payroll and attendance history will be kept.`
+          : `Reactivate ${employee.fullName}? They will appear in active attendance entry again.`,
+      )
+    ) {
+      return;
+    }
+
+    setError("");
+    setMessage("");
+    startTransition(async () => {
+      try {
+        const result = await setEmployeeStatus(employee.id, status);
+        if (result.employee) {
+          setEmployees((current) =>
+            current.map((item) =>
+              item.id === employee.id
+                ? { ...result.employee, canDelete: item.canDelete }
+                : item,
+            ),
+          );
+        } else {
+          setEmployees((current) =>
+            current.map((item) =>
+              item.id === employee.id ? { ...item, status: result.status } : item,
+            ),
+          );
+        }
+        setMessage(`${employee.fullName} ${action.toLowerCase()}d.`);
+      } catch (reason) {
+        const message =
+          reason instanceof Error ? reason.message : `Could not ${action.toLowerCase()} employee.`;
+        setError(message);
+        notifyAdminError(message);
+      }
+    });
+  }
+
+  function removeEmployee(employee: Employee) {
+    if (!employee.canDelete) return;
+    if (
+      !window.confirm(
+        `Permanently delete ${employee.fullName}? This is only allowed when the employee has no payroll or attendance history.`,
+      )
+    ) {
+      return;
+    }
+
+    setError("");
+    setMessage("");
+    startTransition(async () => {
+      try {
+        await deleteEmployee(employee.id);
+        setEmployees((current) =>
+          current.filter((item) => item.id !== employee.id),
+        );
+        setMessage(`${employee.fullName} was deleted.`);
+      } catch (reason) {
+        const message =
+          reason instanceof Error ? reason.message : "Could not delete employee.";
+        setError(message);
+        notifyAdminError(message);
+      }
+    });
+  }
+
   return (
     <div className="space-y-6 pb-10 motion-safe:animate-[dashboard-enter_360ms_ease-out_both]">
       <header className="relative isolate overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-teal-950 to-slate-900 p-6 text-white shadow-xl shadow-teal-950/15 sm:p-8">
@@ -141,7 +223,7 @@ export default function EmployeesWorkspace({ initialEmployees }: Props) {
             </p>
             <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Employees</h1>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-300">
-              Maintain employee contact, role, photo, and salary details in one place.
+              Edit employee details, deactivate staff while preserving their history, or delete profiles with no payroll or attendance records.
             </p>
           </div>
           <button
@@ -227,95 +309,145 @@ export default function EmployeesWorkspace({ initialEmployees }: Props) {
             </p>
           </div>
         ) : (
-          <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-3">
-            {filteredEmployees.map((employee, index) => (
-              <article
-                key={employee.id}
-                style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }}
-                className="group relative overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-white to-slate-50/70 p-4 shadow-sm transition duration-300 hover:-translate-y-1 hover:border-teal-200 hover:shadow-lg motion-safe:animate-[dashboard-enter_420ms_ease-out_both] dark:border-slate-700 dark:bg-none dark:bg-slate-900 dark:hover:border-teal-700"
-              >
-                <div aria-hidden="true" className="absolute inset-x-0 top-0 h-1 origin-left scale-x-0 bg-gradient-to-r from-teal-500 via-cyan-400 to-indigo-400 transition-transform duration-500 group-hover:scale-x-100" />
-                <div className="flex items-start gap-3">
-                  <EmployeeAvatar employee={employee} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <h3 className="truncate font-bold text-slate-900">{employee.fullName}</h3>
-                        <p className="mt-0.5 truncate text-xs text-slate-500">
-                          {[employee.designation, employee.department].filter(Boolean).join(" · ") || "Employee"}
-                        </p>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[1120px] border-collapse text-left text-sm">
+              <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:bg-slate-800/70 dark:text-slate-400">
+                <tr>
+                  <th scope="col" className="px-5 py-3.5">Employee</th>
+                  <th scope="col" className="px-4 py-3.5">Contact</th>
+                  <th scope="col" className="px-4 py-3.5">Pay basis</th>
+                  <th scope="col" className="px-4 py-3.5 text-right">Rate</th>
+                  <th scope="col" className="px-4 py-3.5 text-right">Full day</th>
+                  <th scope="col" className="px-4 py-3.5 text-right">OT / hour</th>
+                  <th scope="col" className="px-4 py-3.5">Weekly off</th>
+                  <th scope="col" className="px-4 py-3.5">Joined</th>
+                  <th scope="col" className="px-4 py-3.5">Status</th>
+                  <th scope="col" className="px-4 py-3.5 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredEmployees.map((employee, index) => (
+                  <tr
+                    key={employee.id}
+                    style={{ animationDelay: `${Math.min(index, 10) * 35}ms` }}
+                    className="group border-t border-slate-100 transition-colors duration-200 hover:bg-teal-50/60 motion-safe:animate-[dashboard-enter_360ms_ease-out_both] dark:border-slate-800 dark:hover:bg-teal-950/20"
+                  >
+                    <td className="px-5 py-3.5">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <EmployeeAvatar employee={employee} />
+                        <div className="min-w-0">
+                          <p className="truncate font-bold text-slate-900 dark:text-slate-100">
+                            {employee.fullName}
+                          </p>
+                          <p className="mt-0.5 max-w-56 truncate text-xs text-slate-500">
+                            {[employee.designation, employee.department].filter(Boolean).join(" · ") || "Employee"}
+                          </p>
+                          {employee.address && (
+                            <p className="mt-0.5 max-w-56 truncate text-[10px] text-slate-400" title={employee.address}>
+                              {employee.address}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                      <StatusBadge status={employee.status} />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-white/80 p-3 dark:bg-slate-800/80">
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
-                      {employee.payType === "DAILY" ? "Daily rate" : "Monthly salary"}
-                    </p>
-                    <p className="mt-1 text-sm font-bold text-slate-900">
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <div className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
+                        {employee.phone && (
+                          <p className="flex items-center gap-1.5">
+                            <Phone size={12} className="shrink-0 text-slate-400" />
+                            <span>{employee.phone}</span>
+                          </p>
+                        )}
+                        {employee.email && (
+                          <p className="flex items-center gap-1.5">
+                            <Mail size={12} className="shrink-0 text-slate-400" />
+                            <span className="max-w-40 truncate" title={employee.email}>{employee.email}</span>
+                          </p>
+                        )}
+                        {!employee.phone && !employee.email && <span className="text-slate-400">Not provided</span>}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 dark:bg-indigo-400/10 dark:text-indigo-300">
+                        {employee.payType === "DAILY" ? "Daily wage" : "Monthly"}
+                      </span>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3.5 text-right font-semibold tabular-nums text-slate-800 dark:text-slate-100">
                       {money.format(
                         employee.payType === "DAILY"
                           ? employee.dailyRate ?? 0
                           : employee.monthlySalary ?? 0,
                       )}
-                    </p>
-                    <p className="mt-1 text-[10px] text-slate-400">
-                      OT {money.format(employee.overtimeHourlyRate)}/hr
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Joined</p>
-                    <p className="mt-1 text-sm font-semibold text-slate-700">
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3.5 text-right text-xs font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+                      {employee.standardHoursPerDay}h
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3.5 text-right text-xs font-medium tabular-nums text-slate-600 dark:text-slate-300">
+                      {money.format(employee.overtimeHourlyRate)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-600 dark:text-slate-300">
+                      {employee.weeklyOffDay === "NONE"
+                        ? "None"
+                        : employee.weeklyOffDay.charAt(0) + employee.weeklyOffDay.slice(1).toLowerCase()}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-600 dark:text-slate-300">
                       {employee.joiningDate
                         ? new Date(`${employee.joiningDate}T00:00:00`).toLocaleDateString("en-IN")
-                        : "Not set"}
-                    </p>
-                    <p className="mt-1 text-[10px] font-medium text-teal-700">
-                      {employee.weeklyOffDay === "NONE"
-                        ? "No weekly day off"
-                        : `Off · ${employee.weeklyOffDay.charAt(0)}${employee.weeklyOffDay.slice(1).toLowerCase()}`}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="mt-4 space-y-2 text-xs text-slate-500">
-                  {employee.phone && (
-                    <p className="flex min-w-0 items-center gap-2">
-                      <Phone size={14} className="shrink-0 text-slate-400" />
-                      <span className="truncate">{employee.phone}</span>
-                    </p>
-                  )}
-                  {employee.email && (
-                    <p className="flex min-w-0 items-center gap-2">
-                      <Mail size={14} className="shrink-0 text-slate-400" />
-                      <span className="truncate">{employee.email}</span>
-                    </p>
-                  )}
-                  {employee.address && (
-                    <p className="flex min-w-0 items-center gap-2">
-                      <MapPin size={14} className="shrink-0 text-slate-400" />
-                      <span className="truncate">{employee.address}</span>
-                    </p>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditing(employee);
-                    setError("");
-                    setShowForm(true);
-                  }}
-                  className="mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-700 transition hover:border-teal-200 hover:bg-teal-50 hover:text-teal-800 dark:border-slate-700 dark:bg-slate-800 dark:hover:border-teal-800 dark:hover:bg-teal-950"
-                >
-                  <Pencil size={15} />
-                  Edit employee
-                </button>
-              </article>
-            ))}
+                        : "—"}
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <StatusBadge status={employee.status} />
+                    </td>
+                    <td className="px-4 py-3.5 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          aria-label={`Edit ${employee.fullName}`}
+                          title="Edit employee"
+                          disabled={busy}
+                          onClick={() => {
+                            setEditing(employee);
+                            setError("");
+                            setShowForm(true);
+                          }}
+                          className="inline-flex size-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition duration-200 hover:-translate-y-0.5 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-teal-800 dark:hover:bg-teal-950"
+                        >
+                          <Pencil size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`${employee.status === "ACTIVE" ? "Deactivate" : "Reactivate"} ${employee.fullName}`}
+                          title={employee.status === "ACTIVE" ? "Deactivate employee" : "Reactivate employee"}
+                          disabled={busy}
+                          onClick={() => changeEmployeeStatus(employee)}
+                          className="inline-flex size-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition duration-200 hover:-translate-y-0.5 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-amber-800 dark:hover:bg-amber-950"
+                        >
+                          <Power size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={
+                            employee.canDelete
+                              ? `Delete ${employee.fullName}`
+                              : `Cannot delete ${employee.fullName}; history exists`
+                          }
+                          title={
+                            employee.canDelete
+                              ? "Delete employee"
+                              : "Payroll or attendance history exists; deactivate instead"
+                          }
+                          disabled={busy || !employee.canDelete}
+                          onClick={() => removeEmployee(employee)}
+                          className="inline-flex size-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition duration-200 hover:-translate-y-0.5 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-rose-800 dark:hover:bg-rose-950"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </section>
@@ -498,6 +630,12 @@ function EmployeeEditor({
           ) : (
             <Field label="Daily rate (INR)" name="dailyRate" type="number" min="0.01" step="0.01" required defaultValue={employee?.dailyRate ?? ""} placeholder="800" />
           )}
+          <div>
+            <Field label="Standard full-day hours" name="standardHoursPerDay" type="number" min="1" max="24" step="0.25" required defaultValue={employee?.standardHoursPerDay ?? 8} placeholder="8" />
+            <p className="mt-1 text-[10px] text-slate-500">
+              Half day is half this value; overtime starts above it.
+            </p>
+          </div>
           <Field label="Overtime rate (INR/hour)" name="overtimeHourlyRate" type="number" min="0" step="0.01" defaultValue={employee?.overtimeHourlyRate ?? 0} placeholder="100" />
           <label className="block text-sm font-semibold text-slate-700">
             Weekly day off
@@ -558,6 +696,7 @@ function Field({
   required = false,
   defaultValue,
   min,
+  max,
   step,
   onChange,
 }: {
@@ -568,6 +707,7 @@ function Field({
   required?: boolean;
   defaultValue: string | number;
   min?: string;
+  max?: string;
   step?: string;
   onChange?: (value: string) => void;
 }) {
@@ -588,6 +728,7 @@ function Field({
         required={required}
         defaultValue={defaultValue}
         min={min}
+        max={max}
         step={step}
         onChange={onChange ? (event) => onChange(event.target.value) : undefined}
         className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-normal outline-none transition focus:border-teal-400 focus:ring-4 focus:ring-teal-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:ring-teal-950"

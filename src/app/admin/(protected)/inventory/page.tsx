@@ -8,7 +8,11 @@ async function InventoryRouteContent({
   searchParams: Promise<{ tab?: string | string[] }>;
 }) {
   const { tab } = await searchParams;
-  const initialSection = tab === "scrap" ? "scrap" : "stock";
+  const selectedTab = Array.isArray(tab) ? tab[0] : tab;
+  const initialSection =
+    selectedTab === "records" || selectedTab === "scrap"
+      ? selectedTab
+      : "stock";
 
   return (
     <InventoryPageContent

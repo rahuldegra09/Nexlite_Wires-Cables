@@ -17,7 +17,7 @@ function QuotationsSkeleton() {
 }
 
 async function QuotationsContent() {
-  const [wireSizes, customers, suppliers, quotations, companyProfile] =
+  const [wireSizes, customers, quotations, companyProfile] =
     await Promise.all([
       prisma.wireSize.findMany({
         orderBy: [
@@ -43,19 +43,6 @@ async function QuotationsContent() {
         },
       }),
       prisma.customer.findMany({
-        orderBy: { name: "asc" },
-        select: {
-          id: true,
-          name: true,
-          phone: true,
-          gstin: true,
-          address: true,
-          city: true,
-          state: true,
-          postalCode: true,
-        },
-      }),
-      prisma.supplier.findMany({
         where: { status: "ACTIVE" },
         orderBy: { name: "asc" },
         select: {
@@ -109,7 +96,6 @@ async function QuotationsContent() {
     <QuotationsClient
       catalogue={catalogue}
       customers={customers}
-      suppliers={suppliers}
       companyProfile={
         companyProfile
           ? {

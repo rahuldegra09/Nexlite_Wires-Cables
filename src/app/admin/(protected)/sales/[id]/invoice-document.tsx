@@ -65,8 +65,15 @@ export type InvoiceDocumentData = {
   paymentMethod: string | null;
   paymentStatus: string;
   items: InvoiceItem[];
+  tradeIns: {
+    material: string;
+    quantity: number;
+    unit: string;
+    creditAmount: number;
+  }[];
   subtotal: number;
   discount: number;
+  discountPercent: number;
   tradeInCredit: number;
   taxAmount: number;
   totalAmount: number;
@@ -86,6 +93,19 @@ function money(value: number) {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
+}
+
+function tradeInSummary(
+  tradeIns: InvoiceDocumentData["tradeIns"],
+): string {
+  return tradeIns
+    .map(
+      (tradeIn) =>
+        `${tradeIn.material} · ${tradeIn.quantity.toLocaleString("en-IN", {
+          maximumFractionDigits: 3,
+        })} ${tradeIn.unit}`,
+    )
+    .join("; ");
 }
 
 function formatDate(value: string | null) {
@@ -166,10 +186,6 @@ export default function InvoiceDocument({
     return [...groups.values()];
   }, [invoice.items]);
 
-  const totalQuantity = invoice.items.reduce(
-    (sum, item) => sum + item.quantityMeters,
-    0,
-  );
   const companyAddress = [
     invoice.company.address,
     invoice.company.city,
@@ -530,55 +546,24 @@ export default function InvoiceDocument({
               </Fragment>
             ))}
           </tbody>
-          <tfoot>
-            {invoice.discount > 0 && (
-              <tr>
-                <td colSpan={6} className="border-x border-slate-400 px-2 py-2 text-right">
-                  Additional discount
-                </td>
-                <td className="border-x border-slate-400 px-2 py-2 text-right">
-                  − {money(invoice.discount)}
-                </td>
-              </tr>
-            )}
-            {invoice.tradeInCredit > 0 && (
+          {invoice.tradeInCredit > 0 && (
+            <tfoot>
               <tr>
                 <td colSpan={6} className="border-x border-slate-400 px-2 py-2 text-right">
                   Old cable trade-in credit
+                  {invoice.tradeIns.length > 0 && (
+                    <div className="mt-1 text-[10px] font-normal leading-4 text-slate-600">
+                      {tradeInSummary(invoice.tradeIns)}
+                    </div>
+                  )}
                 </td>
                 <td className="border-x border-slate-400 px-2 py-2 text-right">
                   − {money(invoice.tradeInCredit)}
                 </td>
               </tr>
-            )}
-            <tr>
-              <td colSpan={3} className="border border-slate-400 px-2 py-2 text-right font-bold">
-                Total
-              </td>
-              <td className="border border-slate-400 px-2 py-2 text-right font-semibold whitespace-nowrap">
-                {totalQuantity.toLocaleString("en-IN", {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 3,
-                })}{" "}
-                Mtr
-              </td>
-              <td colSpan={2} className="border border-slate-400 px-2 py-2" />
-              <td className="border border-slate-400 px-2 py-2 text-right text-sm font-black whitespace-nowrap">
-                {money(invoice.totalAmount)}
-              </td>
-            </tr>
-          </tfoot>
+            </tfoot>
+          )}
         </table>
-      </div>
-
-      <div className="invoice-document__amount-words mt-3 grid gap-3 border border-slate-400 p-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-        <div>
-          <p className="text-[10px] font-semibold text-slate-500">
-            Amount Chargeable (in words)
-          </p>
-          <p className="mt-1 text-xs font-bold">{amountInWords(invoice.totalAmount)}</p>
-        </div>
-        <p className="text-right text-[10px] text-slate-500">E. &amp; O.E.</p>
       </div>
 
       {taxGroups.length > 0 && (
@@ -712,6 +697,12 @@ export default function InvoiceDocument({
               <span>Subtotal</span>
               <span>{money(invoice.subtotal)}</span>
             </div>
+            {invoice.discountPercent > 0 && (
+              <div className="flex justify-between gap-4 text-xs text-slate-600">
+                <span>Discount ({invoice.discountPercent.toFixed(2)}%)</span>
+                <span>− {money(invoice.subtotal * invoice.discountPercent / 100)}</span>
+              </div>
+            )}
             {invoice.discount > 0 && (
               <div className="flex justify-between gap-4 text-xs text-slate-600">
                 <span>Additional discount</span>
@@ -731,6 +722,17 @@ export default function InvoiceDocument({
             <div className="flex justify-between gap-4 border-t border-slate-300 pt-2 text-sm font-bold text-slate-950">
               <span>Invoice total</span>
               <span>{money(invoice.totalAmount)}</span>
+            </div>
+            <div className="border-t border-slate-200 pt-2">
+              <div className="flex justify-between gap-4 text-[10px] text-slate-500">
+                <span className="font-semibold">
+                  Amount Chargeable (in words)
+                </span>
+                <span>E. &amp; O.E.</span>
+              </div>
+              <p className="mt-1 text-xs font-bold text-slate-900">
+                {amountInWords(invoice.totalAmount)}
+              </p>
             </div>
             <div className="flex justify-between gap-4 text-xs text-slate-600">
               <span>Amount received</span>

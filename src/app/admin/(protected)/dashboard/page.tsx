@@ -87,8 +87,8 @@ async function DashboardContent() {
         purchaseDate: true,
         subtotal: true,
         purchaseType: true,
-        vendorNameSnapshot: true,
-        purchaseParty: { select: { name: true } },
+        supplierNameSnapshot: true,
+        supplier: { select: { name: true } },
       },
     }),
     prisma.stockMovement.findMany({
@@ -227,8 +227,8 @@ async function DashboardContent() {
       kind: "Purchase",
       title: purchase.referenceNumber || "Purchase entry",
       detail:
-        purchase.purchaseParty?.name ??
-        purchase.vendorNameSnapshot ??
+        purchase.supplierNameSnapshot ??
+        purchase.supplier?.name ??
         (purchase.purchaseType === "LOCAL" ? "Local purchase" : "Purchase register"),
       date: purchase.purchaseDate.toISOString(),
       amount: Number(purchase.subtotal),

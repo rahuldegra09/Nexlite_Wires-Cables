@@ -104,10 +104,8 @@ function readQuantity(formData: FormData) {
 async function validateSelection(
   tx: Prisma.TransactionClient,
   wireSizeId: string,
-  warehouseId: string,
 ) {
   if (!wireSizeId) throw new Error("Please complete the cable selection.");
-  if (!warehouseId) throw new Error("Please select a warehouse.");
 
   const wireSize = await tx.wireSize.findUnique({
     where: { id: wireSizeId },
@@ -119,12 +117,15 @@ async function validateSelection(
   });
   if (!wireSize) throw new Error("Selected wire size was not found.");
 
-  const warehouse = await tx.warehouse.findUnique({ where: { id: warehouseId } });
-  if (!warehouse || warehouse.status !== "ACTIVE") {
-    throw new Error("Selected warehouse is unavailable.");
+  const warehouse = await tx.warehouse.findFirst({
+    where: { status: "ACTIVE" },
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+  });
+  if (!warehouse) {
+    throw new Error("No active warehouse is available for this stock entry.");
   }
 
-  return wireSize;
+  return { wireSize, warehouseId: warehouse.id };
 }
 
 async function createStockUnit(args: {
@@ -175,14 +176,13 @@ export async function manufactureStock(formData: FormData) {
   const submissionId = getSubmissionId(formData);
 
   const wireSizeId = String(formData.get("wireSizeId") || "").trim();
-  const warehouseId = String(formData.get("warehouseId") || "").trim();
   const notes = String(formData.get("notes") || "").trim();
   const quantity = readQuantity(formData);
 
   try {
     await prisma.$transaction(async (tx) => {
       await registerSubmission(tx, submissionId, "MANUFACTURE_STOCK");
-      await validateSelection(tx, wireSizeId, warehouseId);
+      const { warehouseId } = await validateSelection(tx, wireSizeId);
       const inventoryUnitId = await createStockUnit({
         tx,
         wireSizeId,
@@ -221,7 +221,6 @@ export async function receiveStock(formData: FormData) {
   const submissionId = getSubmissionId(formData);
 
   const wireSizeId = String(formData.get("wireSizeId") || "").trim();
-  const warehouseId = String(formData.get("warehouseId") || "").trim();
   const supplierId = String(formData.get("supplierId") || "").trim() || null;
   const notes = String(formData.get("notes") || "").trim();
   const quantity = readQuantity(formData);
@@ -234,7 +233,7 @@ export async function receiveStock(formData: FormData) {
   try {
     await prisma.$transaction(async (tx) => {
       await registerSubmission(tx, submissionId, "RECEIVE_STOCK");
-      const wireSize = await validateSelection(tx, wireSizeId, warehouseId);
+      const { wireSize, warehouseId } = await validateSelection(tx, wireSizeId);
 
       if (supplierId) {
         const supplier = await tx.supplier.findUnique({ where: { id: supplierId } });

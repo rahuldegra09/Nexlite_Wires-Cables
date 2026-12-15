@@ -1,0 +1,2 @@
+ALTER TABLE "Quotation"
+ADD COLUMN "gstEnabled" BOOLEAN NOT NULL DEFAULT true;

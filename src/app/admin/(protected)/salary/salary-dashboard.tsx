@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useMemo, useState, useTransition } from "react";
 import type { ReactNode } from "react";
 import {
@@ -401,7 +402,7 @@ export default function SalaryDashboard({
                         : "border-slate-200 bg-white text-slate-600 hover:border-teal-200 hover:bg-teal-50 hover:text-teal-800 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-teal-800 dark:hover:bg-teal-950"
                     }`}
                   >
-                    {label} <span className={salaryFilter === value ? "text-teal-100" : "text-slate-400"}>{count}</span>
+                    {label} <span className={salaryFilter === value ? "text-teal-100" : "text-slate-600 dark:text-slate-400"}>{count}</span>
                   </button>
                 ))}
               </div>
@@ -623,8 +624,15 @@ function SalaryEmployeeRow({
         <div className="flex min-w-0 items-center gap-3">
           <div className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-teal-50 text-sm font-bold text-teal-800">
             {employee.photoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={employee.photoUrl} alt="" className="size-full object-cover" />
+              <Image
+                src={employee.photoUrl}
+                alt=""
+                width={44}
+                height={44}
+                sizes="44px"
+                unoptimized
+                className="size-full object-cover"
+              />
             ) : (
               employee.fullName.slice(0, 1).toUpperCase()
             )}

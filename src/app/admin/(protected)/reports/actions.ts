@@ -99,7 +99,6 @@ export async function generateReport(
   const from = clean(formData.get("from"));
   const to = clean(formData.get("to"));
   const partyId = clean(formData.get("partyId"));
-  const partyType = clean(formData.get("partyType")) || "CUSTOMER";
   const gstin = clean(formData.get("gstin"));
   const paymentStatus = clean(formData.get("paymentStatus"));
   const material = clean(formData.get("material"));
@@ -137,6 +136,7 @@ export async function generateReport(
   let chart: { label: string; value: number }[] = [];
   let total = 0;
   let paid = 0;
+  let attendanceHours = 0;
   let count = 0;
   let note: string | undefined;
 
@@ -149,7 +149,7 @@ export async function generateReport(
       prisma.salePayment.findMany({
         where: {
           ...(start || end ? { paidAt: { ...(start ? { gte: start } : {}), ...(end ? { lte: end } : {}) } } : {}),
-          ...(partyId ? (partyType === "SUPPLIER" ? { sale: { supplierId: partyId } } : { sale: { customerId: partyId } }) : {}),
+          ...(partyId ? { sale: { customerId: partyId } } : {}),
           ...(search ? {
             OR: [
               { referenceNumber: { contains: search, mode: "insensitive" as const } },
@@ -168,7 +168,7 @@ export async function generateReport(
         where: {
           amountPaid: { gt: 0 },
           ...(start || end ? { saleDate: { ...(start ? { gte: start } : {}), ...(end ? { lte: end } : {}) } } : {}),
-          ...(partyId ? (partyType === "SUPPLIER" ? { supplierId: partyId } : { customerId: partyId }) : {}),
+          ...(partyId ? { customerId: partyId } : {}),
         },
         select: {
           invoiceNumber: true,
@@ -213,21 +213,21 @@ export async function generateReport(
       prisma.purchasePayment.findMany({
         where: {
           ...(start || end ? { paidAt: { ...(start ? { gte: start } : {}), ...(end ? { lte: end } : {}) } } : {}),
-          ...(partyId ? { purchase: { purchasePartyId: partyId } } : {}),
+          ...(partyId ? { purchase: { supplierId: partyId } } : {}),
           ...(gstin || search ? {
             AND: [
               ...(gstin ? [{
                 OR: [
                   { purchase: { partyGstin: { contains: gstin, mode: "insensitive" as const } } },
-                  { purchase: { purchaseParty: { gstNumber: { contains: gstin, mode: "insensitive" as const } } } },
+                  { purchase: { supplier: { gstin: { contains: gstin, mode: "insensitive" as const } } } },
                 ],
               }] : []),
               ...(search ? [{
                 OR: [
                   { referenceNumber: { contains: search, mode: "insensitive" as const } },
                   { purchase: { referenceNumber: { contains: search, mode: "insensitive" as const } } },
-                  { purchase: { purchaseParty: { name: { contains: search, mode: "insensitive" as const } } } },
-                  { purchase: { vendorNameSnapshot: { contains: search, mode: "insensitive" as const } } },
+                  { purchase: { supplier: { name: { contains: search, mode: "insensitive" as const } } } },
+                  { purchase: { supplierNameSnapshot: { contains: search, mode: "insensitive" as const } } },
                 ],
               }] : []),
             ],
@@ -238,8 +238,8 @@ export async function generateReport(
           purchase: {
             select: {
               referenceNumber: true,
-              vendorNameSnapshot: true,
-              purchaseParty: { select: { name: true } },
+              supplierNameSnapshot: true,
+              supplier: { select: { name: true } },
             },
           },
           createdBy: { select: { name: true } },
@@ -249,19 +249,19 @@ export async function generateReport(
         where: {
           amountPaid: { gt: 0 },
           ...(start || end ? { purchaseDate: { ...(start ? { gte: start } : {}), ...(end ? { lte: end } : {}) } } : {}),
-          ...(partyId ? { purchasePartyId: partyId } : {}),
+          ...(partyId ? { supplierId: partyId } : {}),
           ...(gstin ? { OR: [
             { partyGstin: { contains: gstin, mode: "insensitive" as const } },
-            { purchaseParty: { gstNumber: { contains: gstin, mode: "insensitive" as const } } },
+            { supplier: { gstin: { contains: gstin, mode: "insensitive" as const } } },
           ] } : {}),
         },
         select: {
           referenceNumber: true,
-          vendorNameSnapshot: true,
+          supplierNameSnapshot: true,
           purchaseDate: true,
           amountPaid: true,
           payments: { select: { amount: true } },
-          purchaseParty: { select: { name: true } },
+          supplier: { select: { name: true } },
         },
       }),
     ]);
@@ -269,7 +269,7 @@ export async function generateReport(
     columns = ["Date", "Purchase reference", "Supplier / party", "Amount", "Method", "Reference", "Notes", "Recorded by"];
     rows = payments.map((payment) => [
       dateText(payment.paidAt), payment.purchase.referenceNumber ?? "—",
-      payment.purchase.vendorNameSnapshot ?? payment.purchase.purchaseParty?.name ?? "Unknown party",
+      payment.purchase.supplierNameSnapshot ?? payment.purchase.supplier?.name ?? "Unknown party",
       Number(payment.amount), payment.paymentMethod, payment.referenceNumber ?? "—",
       payment.notes ?? "—", payment.createdBy?.name ?? "—",
     ]);
@@ -279,7 +279,7 @@ export async function generateReport(
       if (openingAmount <= 0) continue;
       rows.push([
         dateText(purchase.purchaseDate), purchase.referenceNumber ?? "—",
-        purchase.vendorNameSnapshot ?? purchase.purchaseParty?.name ?? "Unknown party",
+        purchase.supplierNameSnapshot ?? purchase.supplier?.name ?? "Unknown party",
         Number(openingAmount.toFixed(2)), "Recorded with purchase", "—",
         "Opening payment recorded when the purchase was created", "—",
       ]);
@@ -296,11 +296,9 @@ export async function generateReport(
     chart = [...byMethod].map(([label, value]) => ({ label, value }));
     note = "Payment dates are used for the date filter. Opening amounts on older purchases appear at their original purchase date.";
   } else if (reportType === "contacts") {
-    const [customers, suppliers, purchaseParties, purchaseVendors] = await Promise.all([
+    const [customers, suppliers] = await Promise.all([
       prisma.customer.findMany({ orderBy: { name: "asc" } }),
       prisma.supplier.findMany({ orderBy: { name: "asc" } }),
-      prisma.purchaseParty.findMany({ orderBy: { name: "asc" } }),
-      prisma.purchaseVendor.findMany({ orderBy: { name: "asc" } }),
     ]);
     const records = [
       ...customers.map((party) => ({
@@ -315,14 +313,6 @@ export async function generateReport(
         address: [party.address, party.city, party.state, party.postalCode].filter(Boolean).join(", "),
         status: party.status,
       })),
-      ...purchaseParties.map((party) => ({
-        type: "Purchase party", name: party.name, phone: party.phone, email: null,
-        gstin: party.gstNumber, address: "", status: "Active",
-      })),
-      ...purchaseVendors.map((party) => ({
-        type: "Purchase vendor", name: party.name, phone: party.phone, email: null,
-        gstin: party.gstNumber, address: "", status: "Active",
-      })),
     ].filter((party) =>
       !search ||
       [party.type, party.name, party.phone, party.email, party.gstin, party.address, party.status]
@@ -336,7 +326,7 @@ export async function generateReport(
     ]);
     count = rows.length;
     total = count;
-    note = "Directory reports include customers, suppliers and both purchase party and vendor records. Date filters do not apply to current contact details.";
+    note = "Directory reports include current customer and supplier records. Date filters do not apply to current contact details.";
   } else if (reportType === "catalogue") {
     const [materials, products] = await Promise.all([
       prisma.wireMaterial.findMany({
@@ -460,20 +450,38 @@ export async function generateReport(
       include: { employee: { select: { fullName: true, department: true, designation: true } } },
     });
     title = "Attendance Register";
-    columns = ["Date", "Employee", "Department", "Designation", "Status", "Overtime hours", "Overtime amount", "Notes"];
+    columns = [
+      "Date",
+      "Employee",
+      "Department",
+      "Designation",
+      "Status",
+      "Full-day target hours",
+      "Hours worked",
+      "Overtime hours",
+      "Overtime amount",
+      "Notes",
+    ];
     rows = attendanceRows.map((entry) => [
       dateText(entry.date), entry.employee.fullName, entry.employee.department ?? "—",
-      entry.employee.designation ?? "—", entry.status, Number(entry.overtimeHours),
-      Number(entry.overtimeAmount), entry.notes ?? "—",
+      entry.employee.designation ?? "—", entry.status,
+      Number(entry.standardHoursPerDaySnapshot ?? 8),
+      entry.workedHours === null ? "—" : Number(entry.workedHours),
+      Number(entry.overtimeHours), Number(entry.overtimeAmount), entry.notes ?? "—",
     ]);
     count = rows.length;
-    total = rows.reduce((sum, row) => sum + Number(row[6] ?? 0), 0);
+    total = rows.reduce((sum, row) => sum + Number(row[8] ?? 0), 0);
     paid = total;
+    attendanceHours = attendanceRows.reduce(
+      (sum, entry) => sum + Number(entry.workedHours ?? 0),
+      0,
+    );
     const byStatus = new Map<string, number>();
     for (const entry of attendanceRows) {
       byStatus.set(entry.status, (byStatus.get(entry.status) ?? 0) + 1);
     }
     chart = [...byStatus].map(([label, value]) => ({ label, value }));
+    note = "The saved full-day target is shown for each employee and date. Half day is half the target; overtime is calculated above it.";
   } else if (reportType === "audit") {
     const auditRows = await prisma.auditLog.findMany({
       where: {
@@ -589,10 +597,14 @@ export async function generateReport(
             }
           : {}),
 
-        ...(partyId
-          ? partyType === "SUPPLIER"
-            ? { supplierId: partyId }
-            : { customerId: partyId }
+        ...(partyId ? { customerId: partyId } : {}),
+
+        ...(gstin
+          ? {
+              customer: {
+                gstin: { contains: gstin, mode: "insensitive" as const },
+              },
+            }
           : {}),
 
         ...(paymentStatus ? { paymentStatus } : {}),
@@ -622,7 +634,6 @@ export async function generateReport(
       },
 
       include: {
-        supplier: true,
         customer: true,
         items: true,
       },
@@ -638,7 +649,6 @@ export async function generateReport(
       "Invoice",
       "Buyer Type",
       "Customer / Buyer",
-      "Supplier",
       "Quantity (m)",
       "Total",
       "Paid",
@@ -651,8 +661,6 @@ export async function generateReport(
       sale.invoiceNumber,
       sale.buyerType,
       sale.customerName,
-      sale.supplier?.name ?? "—",
-
       Number(
         sale.items
           .reduce(
@@ -702,10 +710,7 @@ export async function generateReport(
       .reverse()
       .slice(-8);
 
-    if (gstin) {
-      note =
-        "GSTIN filtering is not available for sales because the current Customer and Supplier schema does not store GSTIN.";
-    }
+    if (gstin) note = "GSTIN filtering is applied to the selected customer.";
   }
 
   // --------------------------------------------------
@@ -725,8 +730,8 @@ export async function generateReport(
             },
           },
           {
-            purchaseParty: {
-              gstNumber: {
+            supplier: {
+              gstin: {
                 contains: gstin,
                 mode: "insensitive" as const,
               },
@@ -746,11 +751,15 @@ export async function generateReport(
             },
           },
           {
-            purchaseParty: {
+            supplier: {
               name: {
                 contains: search,
                 mode: "insensitive" as const,
               },
+            },
+            supplierNameSnapshot: {
+              contains: search,
+              mode: "insensitive" as const,
             },
           },
           {
@@ -774,7 +783,7 @@ export async function generateReport(
             }
           : {}),
 
-        ...(partyId ? { purchasePartyId: partyId } : {}),
+        ...(partyId ? { supplierId: partyId } : {}),
 
         ...(paymentStatus ? { paymentStatus } : {}),
 
@@ -788,7 +797,7 @@ export async function generateReport(
       },
 
       include: {
-        purchaseParty: true,
+        supplier: true,
         items: true,
       },
     });
@@ -799,7 +808,7 @@ export async function generateReport(
       "Date",
       "Reference",
       "Type",
-      "Vendor / Party",
+      "Supplier / party",
       "GSTIN",
       "Material",
       "Quantity",
@@ -812,9 +821,9 @@ export async function generateReport(
 
     rows = purchases.flatMap((purchase) => {
       const partyName =
-        purchase.purchaseType === "LOCAL"
-          ? "Local Purchase"
-          : purchase.purchaseParty?.name ?? "Vendor not available";
+        purchase.supplierNameSnapshot ??
+        purchase.supplier?.name ??
+        (purchase.purchaseType === "LOCAL_RECEIPT" ? "Local receipt" : "Supplier not available");
 
       const filteredItems = purchase.items.filter(
         (item) => !material || item.materialType === material
@@ -824,14 +833,12 @@ export async function generateReport(
         dateText(purchase.purchaseDate),
         purchase.referenceNumber ?? "—",
 
-        purchase.purchaseType === "LOCAL"
-          ? "Local"
-          : "Vendor",
+        purchase.purchaseType === "LOCAL_RECEIPT" ? "Local receipt" : "Regular",
 
         partyName,
 
         purchase.partyGstin ??
-          purchase.purchaseParty?.gstNumber ??
+          purchase.supplier?.gstin ??
           "—",
 
         item.materialType,
@@ -1238,7 +1245,13 @@ export async function generateReport(
       : isPaymentReport
         ? [{ label: "Recorded payments / proceeds", value: money(total) }]
         : reportType === "attendance"
-          ? [{ label: "Overtime amount", value: money(total) }]
+          ? [
+              { label: "Overtime amount", value: money(total) },
+              {
+                label: "Hours worked",
+                value: `${attendanceHours.toFixed(2)} hrs`,
+              },
+            ]
           : reportType === "inventory"
             ? [{ label: "Remaining stock", value: `${total.toLocaleString("en-IN")} m` }]
             : reportType === "movements"

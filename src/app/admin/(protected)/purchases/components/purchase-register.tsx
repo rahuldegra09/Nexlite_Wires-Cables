@@ -1,8 +1,9 @@
 
 "use client";
 
-import React, { useMemo, useRef, useState, useTransition } from "react";
+import React, { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import AdminPageHeader from "@/components/admin/layout/admin-page-header";
 import AnimatedNumber from "@/components/admin/animated-number";
@@ -54,18 +55,11 @@ type WireMaterial = {
   }>;
 };
 
-type Party = {
+type Supplier = {
   id: string;
   name: string;
   phone: string | null;
-  gstNumber: string | null;
-};
-
-type Vendor = {
-  id: string;
-  name: string;
-  phone: string | null;
-  gstNumber: string | null;
+  gstin: string | null;
 };
 
 type PurchaseItem = {
@@ -97,8 +91,7 @@ type Props = {
   purchases: Purchase[];
   products: Product[];
   wireMaterials: WireMaterial[];
-  vendors: Vendor[];
-  parties: Party[];
+  suppliers: Supplier[];
   mode: "overview" | "add-purchase";
   summary: {
     count: number;
@@ -150,9 +143,12 @@ function MaterialArtwork({
 }) {
   if (product.imageUrl) {
     return (
-      <img
+      <Image
         src={product.imageUrl}
         alt={product.name}
+        fill
+        sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
+        unoptimized
         className="h-full w-full object-cover"
       />
     );
@@ -200,13 +196,13 @@ export default function PurchaseRegister({
   purchases,
   products,
   wireMaterials,
-  vendors,
-  parties,
+  suppliers,
   mode,
   summary,
 }: Props) {
   const router = useRouter();
   const addPage = mode === "add-purchase";
+  const showPurchaseForm = addPage;
   const [pending, startTransition] = useTransition();
   const purchaseSubmissionLock = useRef(false);
   const purchaseSubmissionId = useRef<string | null>(null);
@@ -234,7 +230,9 @@ export default function PurchaseRegister({
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [page, setPage] = useState(1);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [selectedPurchaseId, setSelectedPurchaseId] = useState<string | null>(null);
+  const purchaseDialogRef = useRef<HTMLElement | null>(null);
+  const purchasePreviewDialogRef = useRef<HTMLDialogElement | null>(null);
 
   const [items, setItems] = useState<DraftItem[]>([
     blankItem(products[0]?.variants[0]?.id ?? ""),
@@ -243,7 +241,7 @@ export default function PurchaseRegister({
   const [purchaseDate, setPurchaseDate] = useState(today());
   const [referenceNumber, setReferenceNumber] = useState("");
   const [purchaseType, setPurchaseType] = useState("REGULAR");
-  const [vendorId, setVendorId] = useState("");
+  const [supplierId, setSupplierId] = useState("");
   const [partyName, setPartyName] = useState("");
   const [partyPhone, setPartyPhone] = useState("");
   const [partyGstin, setPartyGstin] = useState("");
@@ -296,6 +294,23 @@ export default function PurchaseRegister({
       : draftTotal > 0 && Number(amountPaid) > 0
         ? "PARTIAL"
         : "UNPAID";
+  const purchaseSubmitDisabled =
+    pending ||
+    (purchaseType === "REGULAR" && !supplierId) ||
+    (purchaseType === "LOCAL_RECEIPT" && !supplierId && !partyName.trim()) ||
+    items.some(
+      (item) =>
+        (item.kind === "CABLE"
+          ? !item.wireSizeId
+          : !item.purchaseProductVariantId) ||
+        Number(item.quantity) <= 0 ||
+        !item.quantity ||
+        Number(item.unitRate) < 0 ||
+        !item.unitRate,
+    ) ||
+    draftTotal <= 0 ||
+    Number(amountPaid) < 0 ||
+    Number(amountPaid) > draftTotal;
   const previewItems = items.map((item, index) => {
     const variant =
       item.kind === "RAW"
@@ -341,13 +356,13 @@ export default function PurchaseRegister({
       selected: item.kind === "CABLE" ? Boolean(wireSize) : Boolean(variant),
     };
   });
-  const selectedVendor = vendors.find((vendor) => vendor.id === vendorId);
+  const selectedSupplier = suppliers.find((supplier) => supplier.id === supplierId);
   const currentPartyName =
-    purchaseType === "REGULAR" ? selectedVendor?.name ?? "" : partyName;
+    selectedSupplier?.name ?? partyName;
   const currentPartyPhone =
-    purchaseType === "REGULAR" ? selectedVendor?.phone ?? "" : partyPhone;
+    selectedSupplier?.phone ?? partyPhone;
   const currentPartyGstin =
-    purchaseType === "REGULAR" ? selectedVendor?.gstNumber ?? "" : partyGstin;
+    selectedSupplier?.gstin ?? partyGstin;
 
   const filteredPurchases = purchases.filter((purchase) => {
     const value = [
@@ -375,6 +390,48 @@ export default function PurchaseRegister({
     (page - 1) * 10,
     page * 10
   );
+  const selectedPurchase =
+    purchases.find((purchase) => purchase.id === selectedPurchaseId) ?? null;
+
+  useEffect(() => {
+    if (!selectedPurchaseId) return;
+
+    const previousOverflow = document.body.style.overflow;
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    document.body.style.overflow = "hidden";
+    purchaseDialogRef.current
+      ?.querySelector<HTMLElement>("[data-purchase-close]")
+      ?.focus();
+    const handleDialogKeys = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSelectedPurchaseId(null);
+        return;
+      }
+      if (event.key !== "Tab") return;
+
+      const focusable = purchaseDialogRef.current?.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])',
+      );
+      if (!focusable?.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", handleDialogKeys);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleDialogKeys);
+      previouslyFocused?.focus();
+    };
+  }, [selectedPurchaseId]);
 
   function updateItem(index: number, patch: Partial<DraftItem>) {
     setItems((current) =>
@@ -635,7 +692,7 @@ export default function PurchaseRegister({
         purchaseSubmissionId.current = null;
         router.push("/admin/purchases");
         setItems([blankItem(products[0]?.variants[0]?.id ?? "")]);
-        setVendorId("");
+        setSupplierId("");
         setPartyName("");
         setPartyPhone("");
         setPartyGstin("");
@@ -657,7 +714,7 @@ export default function PurchaseRegister({
     <div className="admin-page-content space-y-6 px-1 sm:px-2">
       <AdminPageHeader
         title={addPage ? "Add Purchase" : "All Purchases"}
-        description={addPage ? "Record materials received from a vendor or local receipt." : "Manage purchase entries, vendors, and payments."}
+        description={addPage ? "Record materials received from a supplier or local receipt." : "Manage purchase entries, suppliers, and payments."}
         addHref="/admin/purchases/add-purchase"
         addLabel="Add New Purchase"
         addDisabled={allVariants.length === 0 && wireMaterials.length === 0}
@@ -802,18 +859,14 @@ export default function PurchaseRegister({
             <tbody>
               {visiblePurchases.map((purchase, index) => {
                 const due = Math.max(0, purchase.subtotal - purchase.amountPaid);
-                const expanded = expandedId === purchase.id;
 
                 return (
-                  <React.Fragment key={purchase.id}>
-                    <tr className="border-t border-slate-100 hover:bg-slate-50/70">
+                    <tr key={purchase.id} className="border-t border-slate-100 hover:bg-slate-50/70">
                       <td className="px-4 py-4">
                         <button
                           type="button"
-                          onClick={() =>
-                            setExpandedId(expanded ? null : purchase.id)
-                          }
-                          className="font-semibold text-teal-700"
+                          onClick={() => setSelectedPurchaseId(purchase.id)}
+                          className="font-semibold text-teal-700 hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
                         >
                           #PUR{String((page - 1) * 10 + index + 1).padStart(5, "0")}
                         </button>
@@ -863,35 +916,6 @@ export default function PurchaseRegister({
                         </span>
                       </td>
                     </tr>
-                    {expanded && (
-                      <tr className="bg-slate-50">
-                        <td colSpan={8} className="px-5 py-4">
-                          <div className="space-y-2">
-                            <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-500">
-                              <span>{purchase.partyName}</span>
-                              <span>{purchase.referenceNumber ?? "No reference"}</span>
-                            </div>
-                            {purchase.items.map((item) => (
-                              <div key={item.id} className="flex flex-wrap justify-between gap-3 border-b border-slate-200 py-2 text-xs">
-                                <span className="font-semibold text-slate-700">
-                                  {item.materialType} {item.variantLabel}
-                                </span>
-                                <span className="text-slate-500">
-                                  {item.quantity} {item.unit} × {money(item.unitRate)}
-                                </span>
-                                <strong>{money(item.lineTotal)}</strong>
-                              </div>
-                            ))}
-                            {purchase.notes && (
-                              <p className="pt-1 text-xs text-slate-500">
-                                Notes: {purchase.notes}
-                              </p>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </React.Fragment>
                 );
               })}
               {visiblePurchases.length === 0 && (
@@ -932,6 +956,155 @@ export default function PurchaseRegister({
           </div>
         </div>
       </section>
+      {selectedPurchase && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-sm sm:p-6"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setSelectedPurchaseId(null);
+          }}
+        >
+          <section
+            ref={purchaseDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="purchase-preview-title"
+            className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+          >
+            <header className="flex items-center justify-between gap-4 border-b border-slate-200 px-5 py-4 sm:px-7">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-teal-50 text-teal-700">
+                  <ReceiptText size={19} />
+                </span>
+                <div className="min-w-0">
+                  <h2 id="purchase-preview-title" className="truncate text-lg font-bold text-slate-950">
+                    Purchase details
+                  </h2>
+                  <p className="truncate text-xs text-slate-500">
+                    {selectedPurchase.referenceNumber || `Record ${selectedPurchase.id.slice(-8).toUpperCase()}`}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Close purchase preview"
+                data-purchase-close
+                onClick={() => setSelectedPurchaseId(null)}
+                className="grid size-9 shrink-0 place-items-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+              >
+                <X size={19} />
+              </button>
+            </header>
+
+            <div className="overflow-y-auto px-5 py-6 sm:px-7">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="rounded-xl bg-slate-50 p-4">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Supplier
+                  </p>
+                  <p className="mt-2 font-semibold text-slate-900">{selectedPurchase.partyName}</p>
+                  {selectedPurchase.partyPhone && (
+                    <p className="mt-1 text-sm text-slate-500">{selectedPurchase.partyPhone}</p>
+                  )}
+                  {selectedPurchase.partyGstin && (
+                    <p className="mt-1 text-sm text-slate-500">GSTIN: {selectedPurchase.partyGstin}</p>
+                  )}
+                </div>
+                <div className="rounded-xl bg-slate-50 p-4">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Purchase date
+                  </p>
+                  <p className="mt-2 font-semibold text-slate-900">
+                    {new Date(selectedPurchase.purchaseDate).toLocaleDateString("en-IN", {
+                      day: "2-digit",
+                      month: "long",
+                      year: "numeric",
+                    })}
+                  </p>
+                  <p className="mt-1 text-sm text-slate-500">
+                    {selectedPurchase.purchaseType === "LOCAL_RECEIPT" ? "Local receipt" : "Regular purchase"}
+                  </p>
+                  <p className="mt-1 text-sm text-slate-500">
+                    Reference: {selectedPurchase.referenceNumber || "—"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-6 overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full min-w-[500px] text-sm">
+                  <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                    <tr>
+                      <th className="px-4 py-3">Material</th>
+                      <th className="px-4 py-3 text-right">Quantity</th>
+                      <th className="px-4 py-3 text-right">Rate</th>
+                      <th className="px-4 py-3 text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {selectedPurchase.items.map((item) => (
+                      <tr key={item.id} className="border-t border-slate-100">
+                        <td className="px-4 py-3 font-medium text-slate-800">
+                          {item.materialType} {item.variantLabel}
+                        </td>
+                        <td className="px-4 py-3 text-right text-slate-600">
+                          {item.quantity} {item.unit}
+                        </td>
+                        <td className="px-4 py-3 text-right text-slate-600">{money(item.unitRate)}</td>
+                        <td className="px-4 py-3 text-right font-semibold text-slate-800">{money(item.lineTotal)}</td>
+                      </tr>
+                    ))}
+                    {selectedPurchase.items.length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="px-4 py-5 text-center text-slate-500">
+                          No purchase items recorded
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <dl className="ml-auto mt-5 grid max-w-sm grid-cols-2 gap-x-6 gap-y-2 text-sm">
+                <dt className="text-slate-500">Subtotal</dt>
+                <dd className="text-right font-medium text-slate-800">{money(selectedPurchase.subtotal)}</dd>
+                <dt className="border-t border-slate-200 pt-3 font-bold text-slate-900">Paid</dt>
+                <dd className="border-t border-slate-200 pt-3 text-right font-bold text-emerald-700">{money(selectedPurchase.amountPaid)}</dd>
+                <dt className="font-semibold text-rose-700">Balance due</dt>
+                <dd className="text-right font-bold text-rose-700">{money(Math.max(0, selectedPurchase.subtotal - selectedPurchase.amountPaid))}</dd>
+                <dt className="text-slate-500">Payment status</dt>
+                <dd className="text-right font-semibold text-slate-800">{selectedPurchase.paymentStatus}</dd>
+              </dl>
+              {selectedPurchase.notes && (
+                <div className="mt-5 rounded-xl border border-slate-200 p-4">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Notes</p>
+                  <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{selectedPurchase.notes}</p>
+                </div>
+              )}
+            </div>
+
+            <footer className="flex flex-col-reverse gap-2 border-t border-slate-200 bg-slate-50 px-5 py-4 sm:flex-row sm:justify-end sm:px-7">
+              {Math.max(0, selectedPurchase.subtotal - selectedPurchase.amountPaid) > 0 ? (
+                <Link
+                  href={`/admin/purchases/payments?purchaseId=${encodeURIComponent(selectedPurchase.id)}`}
+                  className="inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100"
+                >
+                  Record payment
+                </Link>
+              ) : (
+                <span className="inline-flex items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-700">
+                  Paid in full
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setSelectedPurchaseId(null)}
+                className="rounded-xl bg-slate-800 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-700"
+              >
+                Close
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
       </>
       )}
 
@@ -1093,10 +1266,10 @@ export default function PurchaseRegister({
                           )}
                         </div>
                         <div className="flex shrink-0 gap-1">
-                          <button type="button" title="Edit material" onClick={() => openProductEditor(product)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-teal-700">
+                          <button type="button" title="Edit material" onClick={() => openProductEditor(product)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-teal-700">
                             <Pencil size={15} />
                           </button>
-                          <button type="button" title="Archive material" onClick={() => archiveProduct(product)} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600">
+                          <button type="button" title="Archive material" onClick={() => archiveProduct(product)} className="rounded-lg p-2 text-slate-500 hover:bg-red-50 hover:text-red-600">
                             <Trash2 size={15} />
                           </button>
                         </div>
@@ -1167,20 +1340,69 @@ export default function PurchaseRegister({
       )}
 
       {/* PURCHASE FORM */}
-      {addPage && (
-        <div className="w-full">
-            <form onSubmit={submitPurchase} className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
-              <div className="order-2 space-y-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-slate-900/90 sm:p-6 xl:order-1">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-[0.16em] text-teal-700 dark:text-teal-300">Purchase entry · Step 1</p>
-                <h2 className="mt-1 text-lg font-bold text-slate-900 dark:text-white">Party and purchase details</h2>
+      {showPurchaseForm && (
+        <div className="w-full pb-4">
+            <form
+              onSubmit={submitPurchase}
+              className="w-full"
+            >
+              <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(320px,0.9fr)]">
+              <div className="min-w-0 space-y-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-white/10 dark:bg-slate-900 sm:p-4">
+              <header className="flex items-start justify-between gap-4 border-b border-slate-200 pb-3 dark:border-white/10">
+                <div>
+                  <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+                    Purchase entry
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    Register record only · inventory is not changed
+                  </p>
+                </div>
+                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  DRAFT
+                </span>
+              </header>
+              <div className="sticky top-16 z-30 rounded-xl border border-slate-200 bg-white p-3 shadow-sm dark:border-white/10 dark:bg-slate-900 md:top-[8.5rem]">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div
+                    aria-live="polite"
+                    aria-atomic="true"
+                    className="flex items-center justify-between gap-4 text-xs sm:justify-start"
+                  >
+                    <span className="font-semibold text-slate-900 dark:text-white">
+                      Total {money(draftTotal)}
+                    </span>
+                    <span className="text-amber-700 dark:text-amber-300">
+                      Due {money(draftDue)}
+                    </span>
+                    <span className="text-slate-500 dark:text-slate-400">
+                      {items.length} {items.length === 1 ? "item" : "items"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 sm:flex sm:items-center">
+                    <Link
+                      href="/admin/purchases"
+                      className="rounded-lg border border-slate-200 px-3 py-2 text-center text-xs font-semibold text-slate-600 dark:border-white/10 dark:text-slate-300"
+                    >
+                      Cancel
+                    </Link>
+                    <button
+                      type="submit"
+                      disabled={purchaseSubmitDisabled}
+                      className="rounded-lg bg-teal-600 px-4 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {pending ? "Saving…" : "Save entry"}
+                    </button>
+                  </div>
+                </div>
               </div>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <h3 className="font-semibold text-slate-900 dark:text-white">
+                  Party and purchase details
+                </h3>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
                 <Field label="Purchase date">
                   <input required type="date" name="purchaseDate" value={purchaseDate} onChange={(event) => setPurchaseDate(event.target.value)} className={input} />
-                </Field>
-                <Field label="Reference number (optional)">
-                  <input name="referenceNumber" value={referenceNumber} onChange={(event) => setReferenceNumber(event.target.value)} className={input} placeholder="Enter reference" />
                 </Field>
                 <Field label="Purchase source">
                   <select
@@ -1188,7 +1410,7 @@ export default function PurchaseRegister({
                     value={purchaseType}
                     onChange={(event) => {
                       setPurchaseType(event.target.value);
-                      setVendorId("");
+                      setSupplierId("");
                       setPartyName("");
                       setPartyPhone("");
                       setPartyGstin("");
@@ -1199,72 +1421,64 @@ export default function PurchaseRegister({
                     <option value="LOCAL_RECEIPT">Local receipt</option>
                   </select>
                 </Field>
-                {purchaseType === "REGULAR" ? (
-                  <>
-                    <Field label="Vendor">
-                      <select
-                        required
-                        name="vendorId"
-                        value={vendorId}
-                        onChange={(event) => setVendorId(event.target.value)}
-                        className={input}
-                      >
-                        <option value="">Select vendor</option>
-                        {vendors.map((vendor) => (
-                          <option key={vendor.id} value={vendor.id}>
-                            {vendor.name}
-                          </option>
-                        ))}
-                      </select>
-                      <Link
-                        href="/admin/purchases/catalogue"
-                        className="mt-1 inline-block text-[10px] font-semibold text-teal-700 hover:underline"
-                      >
-                        Manage vendors in Catalogue
-                      </Link>
-                      {vendors.length === 0 && (
-                        <p className="mt-1 text-[10px] text-amber-700">
-                          Add a vendor in the purchase catalogue before recording a regular purchase.
-                        </p>
-                      )}
-                    </Field>
-                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600 sm:col-span-2">
-                      <p className="font-semibold text-slate-800">
-                        {selectedVendor?.name ?? "Vendor details"}
-                      </p>
-                      <p className="mt-1">
-                        {selectedVendor?.phone ?? "Phone not set"}
-                        {" · "}
-                        {selectedVendor?.gstNumber ?? "GST number not set"}
-                      </p>
-                    </div>
-                  </>
-                ) : (
+                <Field label={`Supplier${purchaseType === "REGULAR" ? "" : " (optional)"}`}>
+                  <select
+                    required={purchaseType === "REGULAR"}
+                    name="supplierId"
+                    value={supplierId}
+                    onChange={(event) => {
+                      const nextId = event.target.value;
+                      setSupplierId(nextId);
+                      const supplier = suppliers.find((entry) => entry.id === nextId);
+                      if (supplier) {
+                        setPartyName(supplier.name);
+                        setPartyPhone(supplier.phone ?? "");
+                        setPartyGstin(supplier.gstin ?? "");
+                      }
+                    }}
+                    className={input}
+                  >
+                    <option value="">Select supplier</option>
+                    {suppliers.map((supplier) => (
+                      <option key={supplier.id} value={supplier.id}>
+                        {supplier.name}
+                      </option>
+                    ))}
+                  </select>
+                  <Link
+                    href="/admin/purchases/suppliers"
+                    className="mt-1 inline-block text-[10px] font-semibold text-teal-700 hover:underline"
+                  >
+                    Manage suppliers
+                  </Link>
+                  {purchaseType === "REGULAR" && suppliers.length === 0 && (
+                    <p className="mt-1 text-[10px] text-amber-700">
+                      Add a supplier before recording a regular purchase.
+                    </p>
+                  )}
+                </Field>
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600 sm:col-span-3 dark:bg-slate-800/70 dark:text-slate-300">
+                  <span className="font-semibold text-slate-800 dark:text-slate-100">
+                    {selectedSupplier?.name || currentPartyName.trim() || (purchaseType === "REGULAR" ? "Select a supplier" : "Local receipt details")}
+                  </span>
+                  <span className="min-w-0">
+                    {[
+                      selectedSupplier?.phone || partyPhone,
+                      selectedSupplier?.gstin || partyGstin,
+                    ].filter(Boolean).join(" · ") || (selectedSupplier ? "No contact details saved" : "Contact details optional")}
+                  </span>
+                </div>
+                {purchaseType === "LOCAL_RECEIPT" && (
                   <>
                     <Field label="Local receipt name">
                       <input
-                        required
+                        required={!supplierId}
                         name="partyName"
-                        list="purchase-parties"
                         value={partyName}
-                        onChange={(event) => {
-                          setPartyName(event.target.value);
-                          const match = parties.find(
-                            (party) => party.name === event.target.value,
-                          );
-                          if (match) {
-                            setPartyPhone(match.phone ?? "");
-                            setPartyGstin(match.gstNumber ?? "");
-                          }
-                        }}
+                        onChange={(event) => setPartyName(event.target.value)}
                         className={input}
-                        placeholder="Enter or select party"
+                        placeholder="Enter local receipt name or select a supplier"
                       />
-                      <datalist id="purchase-parties">
-                        {parties.map((party) => (
-                          <option key={party.id} value={party.name} />
-                        ))}
-                      </datalist>
                     </Field>
                     <Field label="Party phone (optional)">
                       <input
@@ -1286,17 +1500,47 @@ export default function PurchaseRegister({
                 )}
               </div>
 
+              <details className="border-t border-slate-200 pt-2 dark:border-white/10">
+                <summary className="cursor-pointer text-xs font-semibold text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 dark:text-slate-200">
+                  Reference number
+                  <span className="ml-2 font-normal text-slate-500">
+                    Optional
+                  </span>
+                </summary>
+                <div className="pt-2">
+                  <Field label="Supplier reference / bill number">
+                    <input
+                      name="referenceNumber"
+                      value={referenceNumber}
+                      onChange={(event) => setReferenceNumber(event.target.value)}
+                      className={input}
+                      placeholder="Enter reference"
+                    />
+                  </Field>
+                </div>
+              </details>
+
               <div>
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <div>
-                    <p className="text-xs font-bold uppercase tracking-[0.16em] text-teal-700 dark:text-teal-300">Step 2 · Items</p>
-                    <h3 className="mt-1 text-sm font-bold text-slate-700 dark:text-slate-200">Purchase items</h3>
+                    <h3 className="font-semibold text-slate-900 dark:text-white">
+                      Purchase items
+                    </h3>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      Choose a material, then enter quantity and rate.
+                    </p>
                   </div>
-                  <button type="button" onClick={() => setItems((current) => [...current, blankItem(products[0]?.variants[0]?.id ?? "")])} className="flex items-center gap-1 text-xs font-semibold text-teal-700">
+                  <button type="button" onClick={() => setItems((current) => [...current, blankItem(products[0]?.variants[0]?.id ?? "")])} className="flex shrink-0 items-center gap-1 rounded-lg border border-teal-200 px-3 py-2 text-xs font-semibold text-teal-700 transition hover:bg-teal-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 dark:border-teal-300/20 dark:text-teal-200 dark:hover:bg-teal-400/10">
                     <Plus size={14} /> Add item
                   </button>
                 </div>
 
+                <div className="mb-2 hidden grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))] gap-3 border-b border-slate-200 pb-2 text-[11px] font-semibold text-slate-500 lg:grid">
+                  <span>Material</span>
+                  <span>Quantity</span>
+                  <span>Rate</span>
+                  <span>Amount</span>
+                </div>
                 <div className="space-y-3">
                   {items.map((item, index) => {
                     const selectedVariant =
@@ -1325,56 +1569,58 @@ export default function PurchaseRegister({
                       item.kind === "CABLE" ? "m" : selectedVariant?.unit;
 
                     return (
-                      <div key={index} className="grid gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-2 lg:grid-cols-4">
-                        <Field label="Raw material / variant">
-                          <select
-                            required
-                            value={
-                              item.kind === "CABLE"
-                                ? `cable:${item.wireMaterialId}`
-                                : item.purchaseProductVariantId
-                                  ? `variant:${item.purchaseProductVariantId}`
-                                  : ""
-                            }
-                            onChange={(event) =>
-                              selectItemMaterial(index, event.target.value)
-                            }
-                            className={input}
-                          >
-                            <option value="">Select material</option>
-                            {products.length > 0 && (
-                              <optgroup label="Raw materials">
-                                {products.map((product) =>
-                                  product.variants.map((variant) => (
+                      <div key={index} className="grid gap-3 border-b border-slate-200 py-2.5 last:border-0 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_repeat(2,minmax(0,1fr))_auto] dark:border-white/10">
+                        <div className="sm:col-span-2 lg:col-span-1">
+                          <Field label="Material and variant">
+                            <select
+                              required
+                              value={
+                                item.kind === "CABLE"
+                                  ? `cable:${item.wireMaterialId}`
+                                  : item.purchaseProductVariantId
+                                    ? `variant:${item.purchaseProductVariantId}`
+                                    : ""
+                              }
+                              onChange={(event) =>
+                                selectItemMaterial(index, event.target.value)
+                              }
+                              className={input}
+                            >
+                              <option value="">Choose material</option>
+                              {products.length > 0 && (
+                                <optgroup label="Raw materials">
+                                  {products.map((product) =>
+                                    product.variants.map((variant) => (
+                                      <option
+                                        key={variant.id}
+                                        value={`variant:${variant.id}`}
+                                      >
+                                        {product.name} · {variant.label} ({variant.unit})
+                                      </option>
+                                    )),
+                                  )}
+                                </optgroup>
+                              )}
+                              {wireMaterials.length > 0 && (
+                                <optgroup label="Cable materials">
+                                  {wireMaterials.map((material) => (
                                     <option
-                                      key={variant.id}
-                                      value={`variant:${variant.id}`}
+                                      key={material.id}
+                                      value={`cable:${material.id}`}
                                     >
-                                      {product.name} · {variant.label} ({variant.unit})
+                                      {material.name}
                                     </option>
-                                  )),
-                                )}
-                              </optgroup>
+                                  ))}
+                                </optgroup>
+                              )}
+                            </select>
+                            {selectedVariant && (
+                              <p className="mt-1 text-[10px] text-slate-400">
+                                {selectedVariant.productName} · {selectedVariant.category}
+                              </p>
                             )}
-                            {wireMaterials.length > 0 && (
-                              <optgroup label="Cable materials">
-                                {wireMaterials.map((material) => (
-                                  <option
-                                    key={material.id}
-                                    value={`cable:${material.id}`}
-                                  >
-                                    {material.name}
-                                  </option>
-                                ))}
-                              </optgroup>
-                            )}
-                          </select>
-                          {selectedVariant && (
-                            <p className="mt-1 text-[10px] text-slate-400">
-                              {selectedVariant.productName} · {selectedVariant.category}
-                            </p>
-                          )}
-                        </Field>
+                          </Field>
+                        </div>
 
                         {item.kind === "CABLE" && (
                           <div className="grid gap-3 sm:col-span-2 sm:grid-cols-3 lg:col-span-4">
@@ -1485,23 +1731,253 @@ export default function PurchaseRegister({
                 </Field>
               </div>
 
-              <Field label="Notes (optional)">
-                <textarea name="notes" rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} className={input} placeholder="Additional purchase details..." />
-              </Field>
+              <details className="border-t border-slate-200 pt-2 dark:border-white/10">
+              <summary className="cursor-pointer text-xs font-semibold text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 dark:text-slate-200">
+                Notes
+                <span className="ml-2 font-normal text-slate-500">
+                  Optional
+                </span>
+              </summary>
+              <div className="pt-2">
+                <Field label="Additional purchase details">
+                  <textarea
+                    name="notes"
+                    rows={2}
+                    value={notes}
+                    onChange={(event) => setNotes(event.target.value)}
+                    className={input}
+                    placeholder="Add a note if needed"
+                  />
+                </Field>
+              </div>
+              </details>
+
+              <details className="border-t border-slate-200 pt-2 dark:border-white/10">
+              <summary className="cursor-pointer text-xs font-semibold text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 dark:text-slate-200">
+                Amount breakdown
+              </summary>
+              <section className="ml-auto w-full max-w-sm pt-3">
+                <dl className="space-y-2 text-sm">
+                  <div className="flex justify-between gap-4 text-slate-600 dark:text-slate-300">
+                    <dt>Recorded amount</dt>
+                    <dd>{money(draftTotal)}</dd>
+                  </div>
+                  <div className="flex justify-between gap-4 font-semibold text-slate-800 dark:text-white">
+                    <dt>Amount paid</dt>
+                    <dd>{money(Number(amountPaid || 0))}</dd>
+                  </div>
+                  <div className="flex justify-between gap-4 border-t border-slate-200 pt-2 text-base font-bold text-slate-900 dark:border-white/10 dark:text-white">
+                    <dt>Balance due</dt>
+                    <dd>{money(draftDue)}</dd>
+                  </div>
+                </dl>
+              </section>
+              </details>
 
               </div>
 
-              <aside className="order-1 min-w-0 xl:sticky xl:top-24 xl:order-2">
+              <aside
+                aria-label="Live purchase preview"
+                className="min-w-0 xl:sticky xl:top-[8.5rem] xl:max-h-[calc(100vh-9.5rem)] xl:overflow-y-auto"
+              >
                 <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl shadow-slate-900/5 dark:border-white/10 dark:bg-slate-900/95 dark:shadow-black/20">
                   <div className="relative overflow-hidden bg-gradient-to-br from-teal-700 via-teal-600 to-cyan-600 p-5 text-white">
                     <div aria-hidden="true" className="pointer-events-none absolute -right-8 -top-12 h-36 w-36 rounded-full bg-white/10 blur-2xl" />
                     <div className="relative flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-white/75">
+                          Purchase draft
+                        </p>
+                        <h2 className="mt-1 text-lg font-bold">Live purchase preview</h2>
+                      </div>
+                      <span className="rounded-full border border-white/25 bg-white/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider">
+                        Entry only
+                      </span>
+                    </div>
+                    <div className="relative mt-4 flex items-center justify-between border-t border-white/20 pt-3 text-xs">
+                      <span className="text-white/75">Reference</span>
+                      <span className="max-w-[60%] truncate font-semibold">
+                        {referenceNumber.trim() || "Not provided"}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="space-y-4 p-4">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="min-w-0 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          Supplier / party
+                        </p>
+                        <p className="mt-1 truncate text-sm font-semibold text-slate-900 dark:text-white">
+                          {currentPartyName.trim() || (purchaseType === "LOCAL_RECEIPT" ? "Local receipt" : "Select supplier")}
+                        </p>
+                      </div>
+                      <div className="min-w-0 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          Purchase date
+                        </p>
+                        <p className="mt-1 truncate text-sm font-semibold text-slate-900 dark:text-white">
+                          {purchaseDate ? new Date(`${purchaseDate}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short" }) : "Not selected"}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2.5 text-xs dark:bg-slate-800/80">
+                      <span className="text-slate-500 dark:text-slate-400">Entry type · items</span>
+                      <span className="font-semibold text-slate-800 dark:text-slate-100">
+                        {purchaseType === "LOCAL_RECEIPT" ? "Local receipt" : "Regular"} · {items.length}
+                      </span>
+                    </div>
+                    <div>
+                      <div className="mb-2 flex items-center justify-between">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          Materials
+                        </h3>
+                        <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                          {items.length} {items.length === 1 ? "item" : "items"}
+                        </span>
+                      </div>
+                      <div className="space-y-2">
+                        {previewItems.map((item) => (
+                          <div
+                            key={item.id}
+                            className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 dark:border-white/5 dark:bg-slate-800/60"
+                          >
+                            <p className={`break-words text-xs font-semibold ${item.selected ? "text-slate-800 dark:text-slate-100" : "text-slate-400 dark:text-slate-500"}`}>
+                              {item.name}
+                            </p>
+                            <div className="mt-1 flex items-center justify-between gap-3 text-[11px]">
+                              <span className="text-slate-500 dark:text-slate-400">
+                                {item.quantity} {item.unit} × {money(item.unitRate)}
+                              </span>
+                              <span className="shrink-0 font-semibold text-slate-900 dark:text-white">
+                                {money(item.total)}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="space-y-2 rounded-xl border border-slate-200 p-3 dark:border-white/10">
+                      <div className="flex justify-between gap-3 text-sm">
+                        <span className="text-slate-500 dark:text-slate-400">Recorded amount</span>
+                        <span className="font-bold text-slate-900 dark:text-white">{money(draftTotal)}</span>
+                      </div>
+                      <div className="flex justify-between gap-3 text-xs">
+                        <span className="text-slate-500 dark:text-slate-400">Amount paid</span>
+                        <span className="font-semibold text-slate-700 dark:text-slate-200">{money(Number(amountPaid || 0))}</span>
+                      </div>
+                      <div className="flex justify-between gap-3 text-xs">
+                        <span className="font-semibold text-amber-700 dark:text-amber-300">Balance due</span>
+                        <span className="font-bold text-amber-700 dark:text-amber-300">{money(draftDue)}</span>
+                      </div>
+                      <div className="flex items-center justify-between border-t border-slate-100 pt-2 dark:border-white/10">
+                        <span className="text-xs text-slate-500 dark:text-slate-400">Payment status</span>
+                        <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                          draftStatus === "PAID"
+                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-300"
+                            : draftStatus === "PARTIAL"
+                              ? "bg-amber-100 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300"
+                              : "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200"
+                        }`}>
+                          {draftStatus}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={purchaseSubmitDisabled}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-600 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-teal-600/20 transition hover:bg-teal-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {pending ? <Loader2 size={16} className="animate-spin" /> : <ClipboardList size={16} />}
+                      {pending ? "Saving purchase entry…" : "Save purchase entry"}
+                    </button>
+                    <Link
+                      href="/admin/purchases"
+                      className="flex w-full items-center justify-center rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-white/10 dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      Cancel
+                    </Link>
+                    <p className="text-[10px] leading-4 text-slate-500 dark:text-slate-400">
+                      This saves a register record only. It does not create an invoice or change inventory.
+                    </p>
+                  </div>
+                </div>
+              </aside>
+              </div>
+
+              <div className="hidden">
+                <div className="mx-auto flex max-w-7xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-center justify-between gap-4 sm:justify-start">
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Purchase total
+                      </p>
+                      <p className="text-base font-extrabold text-slate-900 dark:text-white">{money(draftTotal)}</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">
+                        Due · {draftStatus}
+                      </p>
+                      <p className="text-sm font-bold text-amber-800 dark:text-amber-200">{money(draftDue)}</p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1.2fr)] gap-2 sm:mt-0 sm:flex sm:items-center">
+                    <button
+                      type="button"
+                      onClick={() => purchasePreviewDialogRef.current?.showModal()}
+                      className="flex items-center justify-center gap-1.5 rounded-xl border border-teal-200 px-2 py-2.5 text-xs font-semibold text-teal-700 dark:border-teal-300/20 dark:text-teal-200"
+                    >
+                      <ReceiptText size={14} />
+                      Preview
+                    </button>
+                    <Link
+                      href="/admin/purchases"
+                      className="flex items-center justify-center rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-600 dark:border-white/10 dark:text-slate-300"
+                    >
+                      Cancel
+                    </Link>
+                    <button
+                      type="submit"
+                      disabled={purchaseSubmitDisabled}
+                      className="flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 px-2 py-2.5 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {pending ? <Loader2 size={14} className="animate-spin" /> : <ClipboardList size={14} />}
+                      Save entry
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <dialog
+                ref={purchasePreviewDialogRef}
+                aria-labelledby="purchase-draft-preview-title"
+                onClick={(event) => {
+                  if (event.target === event.currentTarget) {
+                    purchasePreviewDialogRef.current?.close();
+                  }
+                }}
+                className="fixed left-1/2 top-1/2 m-0 max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 overflow-hidden border-0 bg-transparent p-0 text-left shadow-2xl backdrop:bg-slate-950/60 dark:backdrop:bg-slate-950/75"
+              >
+                <div className="flex max-h-[90dvh] min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-white/10 dark:bg-slate-900">
+                  <div className="relative shrink-0 overflow-hidden bg-gradient-to-br from-teal-700 via-teal-600 to-cyan-600 p-5 text-white">
+                    <div aria-hidden="true" className="pointer-events-none absolute -right-8 -top-12 h-36 w-36 rounded-full bg-white/10 blur-2xl" />
+                    <div className="relative flex items-start justify-between gap-3">
                       <div>
                         <div className="flex items-center gap-2 text-white/75"><ReceiptText size={16} /><span className="text-[10px] font-bold uppercase tracking-[0.2em]">Nexlite · Purchases</span></div>
-                        <h2 className="mt-4 text-xl font-bold tracking-tight">Purchase entry preview</h2>
+                        <h2 id="purchase-draft-preview-title" className="mt-4 text-xl font-bold tracking-tight">Purchase entry preview</h2>
                         <p className="mt-1 text-xs text-white/75">Review the record before saving</p>
                       </div>
-                      <span className="rounded-full border border-white/25 bg-white/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider">Entry only</span>
+                      <div className="flex shrink-0 items-start gap-2">
+                        <span className="rounded-full border border-white/25 bg-white/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider">Entry only</span>
+                        <button
+                          type="button"
+                          autoFocus
+                          aria-label="Close full purchase preview"
+                          onClick={() => purchasePreviewDialogRef.current?.close()}
+                          className="grid size-9 place-items-center rounded-lg border border-white/25 text-white/90 transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                        >
+                          <X size={18} />
+                        </button>
+                      </div>
                     </div>
                     <div className="relative mt-5 flex items-center justify-between border-t border-white/20 pt-3 text-xs">
                       <span className="text-white/75">Reference</span>
@@ -1509,14 +1985,14 @@ export default function PurchaseRegister({
                     </div>
                   </div>
 
-                  <div className="space-y-5 p-4 sm:p-5">
+                  <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 sm:p-5">
                     <div className="grid grid-cols-2 gap-3">
                       <div className="min-w-0">
                         <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">Party</p>
                         <div className="mt-1.5 flex items-start gap-2">
                           <UserRound size={15} className="mt-0.5 shrink-0 text-teal-500" />
                           <div className="min-w-0">
-                            <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{currentPartyName.trim() || (purchaseType === "LOCAL_RECEIPT" ? "Local receipt" : "Select vendor")}</p>
+                            <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{currentPartyName.trim() || (purchaseType === "LOCAL_RECEIPT" ? "Local receipt" : "Select supplier")}</p>
                             <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">{currentPartyPhone || currentPartyGstin || "No contact details"}</p>
                           </div>
                         </div>
@@ -1540,7 +2016,7 @@ export default function PurchaseRegister({
                         <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Materials</h3>
                         <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-700 dark:bg-teal-400/10 dark:text-teal-300">{items.length} {items.length === 1 ? "item" : "items"}</span>
                       </div>
-                      <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
+                      <div className="space-y-2">
                         {previewItems.map((item) => (
                           <div key={item.id} className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 dark:border-white/5 dark:bg-slate-800/60">
                             <div className="flex items-start justify-between gap-3">
@@ -1583,23 +2059,9 @@ export default function PurchaseRegister({
                       </div>
                     )}
 
-                    <div className="space-y-2 border-t border-slate-100 pt-4 dark:border-white/10">
-                      <button
-                        type="submit"
-                        disabled={pending || (purchaseType === "REGULAR" && !vendorId) || items.some((item) => (item.kind === "CABLE" ? !item.wireSizeId : !item.purchaseProductVariantId) || Number(item.quantity) <= 0 || !item.quantity || Number(item.unitRate) < 0 || !item.unitRate) || draftTotal <= 0 || Number(amountPaid) < 0 || Number(amountPaid) > draftTotal}
-                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-600 px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-teal-600/20 transition hover:-translate-y-0.5 hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0"
-                      >
-                        {pending ? <Loader2 size={16} className="animate-spin" /> : <ClipboardList size={16} />}
-                        {pending ? "Saving purchase entry…" : "Save purchase entry"}
-                      </button>
-                      <Link href="/admin/purchases" className="flex w-full items-center justify-center rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-white/10 dark:text-slate-300 dark:hover:bg-slate-800">Cancel</Link>
-                      <p className="px-1 pt-1 text-[10px] leading-4 text-slate-400 dark:text-slate-500">
-                        This adds a purchase-register record only. No invoice is generated and inventory is not changed.
-                      </p>
-                    </div>
                   </div>
                 </div>
-              </aside>
+              </dialog>
             </form>
         </div>
       )}

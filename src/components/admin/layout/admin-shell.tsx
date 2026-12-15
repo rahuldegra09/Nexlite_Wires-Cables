@@ -42,6 +42,7 @@ function saveAdminTheme(theme: AdminTheme) {
 type AdminShellProps = {
   children: ReactNode;
   userName: string;
+  userEmail: string;
   userRole: string;
   permissions: string[];
 };
@@ -49,6 +50,7 @@ type AdminShellProps = {
 export default function AdminShell({
   children,
   userName,
+  userEmail,
   userRole,
   permissions,
 }: AdminShellProps) {
@@ -80,17 +82,19 @@ export default function AdminShell({
           collapsed={collapsed}
           mobileOpen={mobileOpen}
           permissions={permissions}
+          theme={theme}
           onToggle={() => setCollapsed((value) => !value)}
           onClose={() => setMobileOpen(false)}
         />
 
         <div
           className={`min-h-screen flex flex-col transition-[margin] duration-300 ${
-            collapsed ? "lg:ml-[76px]" : "lg:ml-[250px]"
+            collapsed ? "lg:ml-[108px]" : "lg:ml-[282px]"
           }`}
         >
           <AdminTopbar
             userName={userName}
+            userEmail={userEmail}
             userRole={userRole}
             canAdjustInventory={permissions.includes("inventory.adjust")}
             theme={theme}

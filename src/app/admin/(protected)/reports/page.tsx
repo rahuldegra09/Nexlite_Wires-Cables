@@ -10,7 +10,7 @@ async function ReportsContent() {
     current.permissions.includes("salary.payroll.view");
   const canViewAudit = current.permissions.includes("users.view");
   const canExport = current.permissions.includes("reports.export");
-  const [customers, suppliers, vendors, materials, employees] =
+  const [customers, suppliers, purchaseSuppliers, materials, employees] =
     await Promise.all([
       prisma.customer.findMany({
         orderBy: { name: "asc" },
@@ -28,12 +28,12 @@ async function ReportsContent() {
         },
       }),
 
-      prisma.purchaseParty.findMany({
+      prisma.supplier.findMany({
         orderBy: { name: "asc" },
         select: {
           id: true,
           name: true,
-          gstNumber: true,
+          gstin: true,
         },
       }),
 
@@ -56,7 +56,11 @@ async function ReportsContent() {
     <ReportsWorkspace
       customers={customers}
       suppliers={suppliers}
-      vendors={vendors}
+      purchaseSuppliers={purchaseSuppliers.map((supplier) => ({
+        id: supplier.id,
+        name: supplier.name,
+        gstin: supplier.gstin,
+      }))}
       materials={materials}
       employees={employees.map((employee) => ({
         id: employee.id,

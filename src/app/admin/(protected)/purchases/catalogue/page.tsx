@@ -18,25 +18,18 @@ async function CatalogueContent({
   searchParams: CatalogueSearchParams;
 }) {
   const params = await searchParams;
-  const tab = Array.isArray(params.tab) ? params.tab[0] : params.tab;
   const success = Array.isArray(params.success)
     ? params.success[0]
     : params.success;
 
-  const [products, vendors] = await Promise.all([
-    prisma.purchaseProduct.findMany({
+  const products = await prisma.purchaseProduct.findMany({
       orderBy: [{ sortOrder: "asc" }, { category: "asc" }, { name: "asc" }],
       include: {
         variants: {
           orderBy: [{ sortOrder: "asc" }, { label: "asc" }],
         },
       },
-    }),
-    prisma.purchaseVendor.findMany({
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, phone: true, gstNumber: true },
-    }),
-  ]);
+    });
 
   const catalogue = products.map((product) => ({
     id: product.id,
@@ -59,16 +52,11 @@ async function CatalogueContent({
     status: "Material status updated.",
     variant: "Purchase unit added.",
     "variant-status": "Purchase unit status updated.",
-    "vendor-created": "Vendor added to the directory.",
-    "vendor-updated": "Vendor details saved.",
-    "vendor-deleted": "Vendor removed. Purchase history remains unchanged.",
   };
 
   return (
     <CatalogueManager
       products={catalogue}
-      vendors={vendors}
-      initialTab={tab === "vendors" ? "vendors" : "catalogue"}
       notice={success ? notices[success] ?? null : null}
     />
   );

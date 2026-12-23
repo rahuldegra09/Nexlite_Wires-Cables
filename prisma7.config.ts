@@ -8,6 +8,6 @@ export default defineConfig({
     path: "prisma/migrations",
   },
   datasource: {
-    url: env("LOCAL_DATABASE_URL"),
+    url: env("DIRECT_URL"),
   },
 });

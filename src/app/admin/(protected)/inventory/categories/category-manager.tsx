@@ -32,6 +32,7 @@ import {
   type CatalogueVisibilityLevel,
   type CategoryActionState,
 } from "./actions";
+import { useBusyIndicator } from "@/components/admin/busy-indicator";
 
 type Material = {
   id: string;
@@ -216,6 +217,7 @@ function MaterialCard({ material }: { material: Material }) {
     },
     initialState,
   );
+  useBusyIndicator(pending);
   const [deleteState, deleteAction, deletePending] = useActionState(
     async (previousState: CategoryActionState, formData: FormData) => {
       const result = await deleteWireMaterial(previousState, formData);
@@ -224,6 +226,7 @@ function MaterialCard({ material }: { material: Material }) {
     },
     initialState,
   );
+  useBusyIndicator(deletePending);
 
   return (
     <article className="group overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm transition duration-300 hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-xl motion-safe:animate-[dashboard-enter_420ms_ease-out_both] dark:border-slate-800 dark:bg-slate-900 dark:hover:border-indigo-900">
@@ -261,6 +264,7 @@ function MaterialCard({ material }: { material: Material }) {
         {editing ? (
           <>
             <form
+              aria-busy={pending}
               key={`${material.id}:${material.name}:${material.imageUrl ?? ""}`}
               action={formAction}
               className="grid gap-3"
@@ -308,6 +312,7 @@ function MaterialCard({ material }: { material: Material }) {
               </div>
             </form>
             <form
+              aria-busy={deletePending}
               action={deleteAction}
               onSubmit={(event) => {
                 if (!window.confirm(`Delete "${material.name}" and its unused categories?`)) {
@@ -370,6 +375,7 @@ function CategoryRow({
     },
     initialState,
   );
+  useBusyIndicator(pending);
   const [deleteState, deleteAction, deletePending] = useActionState(
     async (previousState: CategoryActionState, formData: FormData) => {
       const result = await deleteWireCategory(previousState, formData);
@@ -382,6 +388,7 @@ function CategoryRow({
     },
     initialState,
   );
+  useBusyIndicator(deletePending);
   const createEditedConfigurations = () =>
     category.configurations.map((configuration) => ({
       id: configuration.id,
@@ -522,6 +529,7 @@ function CategoryRow({
               />
             </div>
             <form
+              aria-busy={pending}
               id={`update-category-${category.id}`}
               key={category.updatedAt}
               action={formAction}
@@ -805,6 +813,7 @@ function CategoryRow({
                   </p>
                 </div>
                 <form
+                  aria-busy={deletePending}
                   action={deleteAction}
                   onSubmit={(event) => {
                     if (
@@ -858,8 +867,10 @@ export default function CategoryManager({
     createWireCategory,
     initialState,
   );
+  useBusyIndicator(createPending);
   const [createMaterialState, createMaterialAction, createMaterialPending] =
     useActionState(createWireMaterial, initialState);
+  useBusyIndicator(createMaterialPending);
   const coreOptions = useMemo(
     () =>
       Array.from(
@@ -1241,7 +1252,7 @@ export default function CategoryManager({
               </button>
             </div>
 
-            <form action={createAction} className="space-y-6 p-5 sm:p-7">
+            <form aria-busy={createPending} action={createAction} className="space-y-6 p-5 sm:p-7">
               <div className="grid gap-4 sm:grid-cols-2">
                 <label>
                   <span className={labelClass}>Material</span>
@@ -1584,6 +1595,7 @@ export default function CategoryManager({
               </p>
             </div>
             <form
+              aria-busy={createMaterialPending}
               action={createMaterialAction}
               className="grid gap-3 rounded-2xl border border-indigo-100 bg-indigo-50/60 p-4 sm:grid-cols-[1fr_1.4fr_auto] sm:items-end dark:border-indigo-950 dark:bg-indigo-950/20"
             >

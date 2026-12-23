@@ -47,6 +47,7 @@ import {
   YAxis,
 } from "recharts";
 import { getDashboardPeriodData } from "./actions";
+import { useBusyIndicator } from "@/components/admin/busy-indicator";
 
 type Period = "30D" | "12M" | "CUSTOM";
 type Transaction = { date: string; total: number };
@@ -276,6 +277,7 @@ export default function DashboardWorkspace({
   const [period, setPeriod] = useState<Period>("12M");
   const [isRefreshing, startRefresh] = useTransition();
   const [isLoadingCustom, startCustomLoad] = useTransition();
+  useBusyIndicator(isRefreshing || isLoadingCustom);
   const [customData, setCustomData] = useState<PeriodData | null>(null);
   const [customError, setCustomError] = useState("");
   const [chartAnimationsEnabled, setChartAnimationsEnabled] = useState(false);

@@ -46,6 +46,7 @@ import {
   keepLowStockAlert,
   moveLowStockToScrap,
 } from "@/app/admin/(protected)/inventory/actions";
+import { useBusyIndicator } from "@/components/admin/busy-indicator";
 
 type Props = {
   userName: string;
@@ -67,6 +68,7 @@ function AlertActionButton({
   onUpdated: () => Promise<void>;
 }) {
   const [pending, startTransition] = useTransition();
+  useBusyIndicator(pending);
   const [error, setError] = useState("");
   const router = useRouter();
   const action =

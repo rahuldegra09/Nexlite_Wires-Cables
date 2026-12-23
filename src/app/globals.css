@@ -1255,3 +1255,39 @@
     transition: none !important;
   }
 }
+
+/* Feedback while a request is in progress */
+.busy-bar {
+  animation: busy-bar 1.1s ease-in-out infinite;
+}
+
+@keyframes busy-bar {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+/* Spinner on the submit button of a form that is saving */
+:is(form, fieldset)[aria-busy="true"]
+  button:not([type="button"], [type="reset"], :has(.animate-spin))::before {
+  content: "";
+  display: inline-block;
+  flex-shrink: 0;
+  width: 1em;
+  height: 1em;
+  margin-right: 0.5em;
+  vertical-align: -0.125em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 9999px;
+  animation: busy-spin 0.7s linear infinite;
+}
+
+@keyframes busy-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

@@ -17,6 +17,7 @@ import {
   saveCompanyProfile,
   type CompanyProfileActionState,
 } from "./actions";
+import { useBusyIndicator } from "@/components/admin/busy-indicator";
 
 export type CompanyProfileData = {
   companyName: string | null;
@@ -54,6 +55,7 @@ export default function ProfileForm({
     saveCompanyProfile,
     initialActionState,
   );
+  useBusyIndicator(pending);
   useEffect(() => {
     if (state.status === "error" && state.message) {
       notifyAdminError(state.message);
@@ -150,6 +152,7 @@ export default function ProfileForm({
       )}
 
       <form
+        aria-busy={pending}
         action={formAction}
         className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(300px,0.65fr)]"
       >

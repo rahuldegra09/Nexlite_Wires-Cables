@@ -25,6 +25,7 @@ import AnimatedNumber from "@/components/admin/animated-number";
 import { notifyAdminError } from "@/components/admin/dashboard-action-feedback";
 import { recordPurchasePayment, recordSalePayment } from "./actions";
 import { paymentMethodLabel, paymentMethods } from "./payment-methods";
+import { useBusyIndicator } from "@/components/admin/busy-indicator";
 
 type PaymentKind = "sales" | "purchases";
 
@@ -131,6 +132,7 @@ export default function PaymentRegister({
   const [notes, setNotes] = useState("");
   const [success, setSuccess] = useState("");
   const [pending, startTransition] = useTransition();
+  useBusyIndicator(pending);
   const paymentSubmissionLock = useRef(false);
   const paymentSubmissionId = useRef<string | null>(null);
 
@@ -488,7 +490,7 @@ export default function PaymentRegister({
               </button>
             </div>
 
-            <form onSubmit={submitPayment} className="space-y-5 p-5 sm:p-6">
+            <form aria-busy={pending} onSubmit={submitPayment} className="space-y-5 p-5 sm:p-6">
               <div className="grid grid-cols-3 gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 sm:gap-4 sm:p-4">
                 <AmountSummary label="Invoice total" amount={selectedDocument.total} />
                 <AmountSummary label="Paid so far" amount={selectedDocument.paid} />

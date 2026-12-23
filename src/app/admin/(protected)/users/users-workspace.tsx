@@ -40,6 +40,7 @@ import {
   revokeStaffSessions,
   deleteStaffAccount,
 } from "./actions";
+import { useBusyIndicator } from "@/components/admin/busy-indicator";
 
 // ==========================================
 // TYPES
@@ -99,6 +100,7 @@ export default function UsersWorkspace({
   const [error, setError] = useState("");
 
   const [busy, startTransition] = useTransition();
+  useBusyIndicator(busy);
 
   const [formName, setFormName] = useState("");
   const [formEmail, setFormEmail] = useState("");

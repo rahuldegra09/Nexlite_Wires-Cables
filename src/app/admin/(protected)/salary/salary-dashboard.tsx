@@ -29,6 +29,7 @@ import {
   recordSalaryPayment,
   updateSalaryRecord,
 } from "./payroll-actions";
+import { useBusyIndicator } from "@/components/admin/busy-indicator";
 
 type Payment = {
   id: string;
@@ -123,6 +124,7 @@ export default function SalaryDashboard({
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, startTransition] = useTransition();
+  useBusyIndicator(busy);
 
   const totals = useMemo(() => {
     const earned = rows.reduce((sum, row) => sum + (row.record?.netSalary ?? 0), 0);

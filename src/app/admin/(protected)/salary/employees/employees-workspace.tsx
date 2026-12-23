@@ -28,6 +28,7 @@ import {
 } from "../actions";
 import AnimatedNumber from "@/components/admin/animated-number";
 import { notifyAdminError } from "@/components/admin/dashboard-action-feedback";
+import { useBusyIndicator } from "@/components/admin/busy-indicator";
 
 type Employee = {
   id: string;
@@ -70,6 +71,7 @@ export default function EmployeesWorkspace({ initialEmployees }: Props) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, startTransition] = useTransition();
+  useBusyIndicator(busy);
   const saveEmployeeLock = useRef(false);
   const employeeSubmissionId = useRef<string | null>(null);
 

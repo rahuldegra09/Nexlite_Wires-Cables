@@ -8,6 +8,7 @@ import {
   type InvoiceParticularsActionState,
   type InvoiceParticularsFormValues,
 } from "../actions";
+import { useBusyIndicator } from "@/components/admin/busy-indicator";
 
 const initialState: InvoiceParticularsActionState = { message: "" };
 const fieldClass =
@@ -43,6 +44,7 @@ export default function InvoiceParticularsEditor({
     saveInvoiceParticulars,
     initialState,
   );
+  useBusyIndicator(pending);
   useEffect(() => {
     if (state.message) notifyAdminError(state.message);
   }, [state]);
@@ -76,6 +78,7 @@ export default function InvoiceParticularsEditor({
 
       {open && (
         <form
+          aria-busy={pending}
           id="invoice-particulars-form"
           action={formAction}
           className="space-y-4 border-t border-slate-100 p-4 sm:p-5"

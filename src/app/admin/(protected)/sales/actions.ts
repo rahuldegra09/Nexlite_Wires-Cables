@@ -447,7 +447,7 @@ export async function createSale(formData: FormData) {
               (buyerType === "WALK_IN" ? sellerDetails.sellerState : null),
           })
         : null;
-      const savedHsnCodes = await prisma.wireSize.findMany({
+      const savedHsnCodes = await tx.wireSize.findMany({
         where: { id: { in: items.map((item) => item.wireSizeId) } },
         select: { id: true, hsnCode: true },
       });

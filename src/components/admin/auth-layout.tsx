@@ -114,16 +114,15 @@ export default function AuthForm({
             )}
 
             <form
-              action="/admin/login"
-              method="post"
               onSubmit={handleSubmit}
               className="space-y-5"
             >
                   <div>
-                    <label className="block text-sm font-medium mb-2">
+                    <label htmlFor="email" className="block text-sm font-medium mb-2">
                       Email Address
                     </label>
                     <input
+                      id="email"
                       name="email"
                       type="email"
                       autoComplete="email"
@@ -134,11 +133,12 @@ export default function AuthForm({
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium mb-2">
+                    <label htmlFor="password" className="block text-sm font-medium mb-2">
                       Password
                     </label>
                     <div className="relative">
                       <input
+                        id="password"
                         name="password"
                         type={showPassword ? "text" : "password"}
                         autoComplete="current-password"
@@ -170,7 +170,7 @@ export default function AuthForm({
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold py-4 rounded-xl shadow-lg shadow-indigo-900/15 transition flex items-center justify-center gap-2"
+                    className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold py-4 rounded-xl shadow-lg shadow-indigo-900/15 transition flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-400/50"
                   >
                     {loading ? "Please wait..." : "Sign In"}
                   </button>

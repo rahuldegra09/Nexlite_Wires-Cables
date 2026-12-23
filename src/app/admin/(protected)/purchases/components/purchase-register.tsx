@@ -24,6 +24,7 @@ import {
   updatePurchaseVariant,
   archivePurchaseVariant,
 } from "../actions";
+import { useBusyIndicator } from "@/components/admin/busy-indicator";
 
 type Variant = {
   id: string;
@@ -204,6 +205,7 @@ export default function PurchaseRegister({
   const addPage = mode === "add-purchase";
   const showPurchaseForm = addPage;
   const [pending, startTransition] = useTransition();
+  useBusyIndicator(pending);
   const purchaseSubmissionLock = useRef(false);
   const purchaseSubmissionId = useRef<string | null>(null);
 
@@ -1168,6 +1170,7 @@ export default function PurchaseRegister({
             <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
               {showProductForm && (
                 <form
+                  aria-busy={pending}
                   onSubmit={submitProduct}
                   className="mb-5 grid gap-3 rounded-2xl border border-teal-100 bg-teal-50/50 p-4 sm:grid-cols-2"
                 >
@@ -1215,6 +1218,7 @@ export default function PurchaseRegister({
 
               {showVariantForm && (
                 <form
+                  aria-busy={pending}
                   onSubmit={submitVariant}
                   className="mb-5 grid gap-3 rounded-2xl border border-blue-100 bg-blue-50/50 p-4 sm:grid-cols-3"
                 >
@@ -1343,6 +1347,7 @@ export default function PurchaseRegister({
       {showPurchaseForm && (
         <div className="w-full pb-4">
             <form
+              aria-busy={pending}
               onSubmit={submitPurchase}
               className="w-full"
             >

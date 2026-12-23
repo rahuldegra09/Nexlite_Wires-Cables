@@ -11,7 +11,12 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
-import { AlertCircle, LoaderCircle, X } from "lucide-react";
+import { useFormStatus } from "react-dom";
+import { AlertCircle, X } from "lucide-react";
+import {
+  GlobalBusyIndicator,
+  useBusyIndicator,
+} from "./busy-indicator";
 
 const ADMIN_ERROR_EVENT = "nexan-admin-action-error";
 
@@ -61,6 +66,19 @@ function isRedirectSignal(error: unknown) {
   );
 }
 
+// useFormStatus must run inside the <form>. A useState flag set within the
+// action is not rendered until the request has already finished.
+function PendingFields({ children }: { children: ReactNode }) {
+  const { pending } = useFormStatus();
+  useBusyIndicator(pending);
+
+  return (
+    <fieldset disabled={pending} aria-busy={pending} className="contents">
+      {children}
+    </fieldset>
+  );
+}
+
 type DashboardActionFormProps = Omit<ComponentProps<"form">, "action"> & {
   action: (formData: FormData) => unknown;
 };
@@ -70,7 +88,6 @@ export function DashboardActionForm({
   ...formProps
 }: DashboardActionFormProps) {
   const notifyError = useContext(NotificationContext)?.notifyError;
-  const [pending, setPending] = useState(false);
   const pendingRef = useRef(false);
   const submissionIdRef = useRef<string | null>(null);
   const { children, ...attributes } = formProps;
@@ -82,7 +99,6 @@ export function DashboardActionForm({
       submissionIdRef.current ?? window.crypto.randomUUID();
     submissionIdRef.current = submissionId;
     formData.set("_submissionId", submissionId);
-    setPending(true);
     try {
       const result = await action(formData);
       if (isActionError(result)) {
@@ -100,24 +116,12 @@ export function DashboardActionForm({
       );
     } finally {
       pendingRef.current = false;
-      setPending(false);
     }
   }
 
   return (
-    <form {...attributes} action={handleAction} aria-busy={pending}>
-      <fieldset disabled={pending} className="contents">
-        {children}
-      </fieldset>
-      {pending && (
-        <div
-          role="status"
-          className="pointer-events-none fixed bottom-5 right-5 z-[90] inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 shadow-xl dark:border-white/10 dark:bg-slate-900 dark:text-slate-100"
-        >
-          <LoaderCircle size={16} className="animate-spin text-indigo-600" />
-          Processing…
-        </div>
-      )}
+    <form {...attributes} action={handleAction}>
+      <PendingFields>{children}</PendingFields>
     </form>
   );
 }
@@ -155,6 +159,7 @@ export default function DashboardActionFeedback({
   return (
     <NotificationContext.Provider value={contextValue}>
       {children}
+      <GlobalBusyIndicator />
       <div
         className="pointer-events-none fixed right-4 top-20 z-[100] flex w-[min(26rem,calc(100vw-2rem))] flex-col gap-3"
         aria-live="assertive"

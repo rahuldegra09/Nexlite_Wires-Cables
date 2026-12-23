@@ -19,6 +19,7 @@ import {
   recordScrapMaterialSale,
 } from "./actions";
 import { DashboardActionForm } from "@/components/admin/dashboard-action-feedback";
+import { useBusyIndicator } from "@/components/admin/busy-indicator";
 
 type SalvageRow = {
   id: string;
@@ -160,6 +161,7 @@ function SalvageEntryInfo({ entry }: { entry: SalvageRow }) {
 
 function SubmitButton({ children }: { children: React.ReactNode }) {
   const { pending } = useFormStatus();
+  useBusyIndicator(pending);
   return (
     <button
       type="submit"

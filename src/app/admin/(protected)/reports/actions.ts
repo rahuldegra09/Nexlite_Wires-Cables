@@ -57,6 +57,8 @@ const clean = (value: FormDataEntryValue | null) =>
 export async function generateReport(
   formData: FormData
 ): Promise<ReportResult> {
+  await requirePermission("reports.view");
+
   const session = await auth.api.getSession({
     headers: await headers(),
   });

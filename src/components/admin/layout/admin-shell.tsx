@@ -104,7 +104,7 @@ export default function AdminShell({
             onMenuClick={() => setMobileOpen(true)}
           />
 
-          <main className="flex-1 min-w-0 p-2 sm:p-2 xl:p-3">
+          <main className="flex-1 min-w-0 p-3 sm:p-4 xl:p-5">
             {children}
           </main>
 

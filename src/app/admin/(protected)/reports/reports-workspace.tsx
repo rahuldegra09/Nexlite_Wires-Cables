@@ -45,6 +45,7 @@ import {
   YAxis,
 } from "recharts";
 import { notifyAdminError } from "@/components/admin/dashboard-action-feedback";
+import { useBusyIndicator } from "@/components/admin/busy-indicator";
 
 type Party = {
   id: string;
@@ -224,6 +225,7 @@ export default function ReportsWorkspace({
   const [result, setResult] = useState<ReportResult | null>(null);
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
+  useBusyIndicator(pending);
 
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
